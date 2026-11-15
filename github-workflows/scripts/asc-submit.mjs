@@ -152,18 +152,25 @@ async function main() {
 
   // 3. Release notes
   if (RELEASE_NOTES) {
-    const localizationAttributes = normalizeAttributes("appStoreVersionLocalizations", {
-      locale: "en-US",
-      whatsNew: RELEASE_NOTES,
-    });
+    const locale = "en-US";
+    const locs = await asc("GET", `/appStoreVersions/${versionId}/appStoreVersionLocalizations?limit=200`);
+    const existingLoc = locs.data?.find((l) => l.attributes?.locale === locale);
 
-    await asc("POST", "/appStoreVersionLocalizations", {
-      data: {
-        type: "appStoreVersionLocalizations",
-        attributes: localizationAttributes,
-        relationships: { appStoreVersion: { data: { type: "appStoreVersions", id: versionId } } },
-      },
-    });
+    if (existingLoc) {
+      const attrs = normalizeAttributes("appStoreVersionLocalizations", { whatsNew: RELEASE_NOTES });
+      await asc("PATCH", `/appStoreVersionLocalizations/${existingLoc.id}`, {
+        data: { type: "appStoreVersionLocalizations", id: existingLoc.id, attributes: attrs },
+      });
+    } else {
+      const attrs = normalizeAttributes("appStoreVersionLocalizations", { locale, whatsNew: RELEASE_NOTES });
+      await asc("POST", "/appStoreVersionLocalizations", {
+        data: {
+          type: "appStoreVersionLocalizations",
+          attributes: attrs,
+          relationships: { appStoreVersion: { data: { type: "appStoreVersions", id: versionId } } },
+        },
+      });
+    }
     console.log("Release notes set.");
   }
 
