@@ -339,7 +339,15 @@ main {
 .deploy-flags-input::placeholder { color: var(--border2); }
 .deploy-flags-input:disabled { opacity: .5; cursor: not-allowed; }
 
-/* ── Custom searchable branch selector ─────────────────────────────────────── */
+/* ── Custom searchable branch selector (public/js/branchSelector.js) ────────── */
+.branch-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
 .branch-selector-wrap {
   position: relative;
   flex: 1;

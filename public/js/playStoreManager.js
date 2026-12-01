@@ -1,5 +1,6 @@
 import { startRelease, triggerRagDocsSync, getRagSources, getRagBranches, getReleaseLog } from "./playStoreApi.js";
 import { openReleaseLog, startReleaseLogPolling } from "./log.js";
+import { createBranchSelector } from "./branchSelector.js";
 
 /* ── Module-level state ─────────────────────────────────────────────────────── */
 let releaseLogPollActive = false;
@@ -135,52 +136,45 @@ function selectedRagSources(containerId) {
 
 /* ── RAG sync flavor + branch (dev: pick a branch, prod: always master) ────────── */
 const PROD_BRANCH = "master";
-let ragBranchesLoaded = false;
+let ragBranchSelector = null;
 let lastDevBranch = "";
+let ragBranchesFetched = false;
 
 function selectedRagFlavor() {
   return document.querySelector('input[name="rag-sync-flavor"]:checked')?.value || "prod";
 }
 
-async function loadRagBranches() {
-  if (ragBranchesLoaded) return;
-  const hint = document.getElementById("rag-sync-branch-hint");
-  const list = document.getElementById("rag-sync-branch-options");
-  if (hint) hint.textContent = "Loading branches...";
-  try {
-    const { branches } = await getRagBranches();
-    if (list) {
-      list.innerHTML = "";
-      for (const name of branches || []) {
-        const option = document.createElement("option");
-        option.value = name;
-        list.appendChild(option);
-      }
-    }
-    ragBranchesLoaded = true;
-    if (hint) hint.textContent = `${(branches || []).length} branches. Docs are read from docs/support-agent-rag on this branch.`;
-  } catch (err) {
-    if (hint) hint.textContent = `Could not load branches (${err.message || err}). You can still type a branch name.`;
-  }
+function getRagBranchSelector() {
+  if (ragBranchSelector) return ragBranchSelector;
+  ragBranchSelector = createBranchSelector({
+    placeholder: "— select a branch —",
+    loadBranches: async () => {
+      const { branches } = await getRagBranches();
+      ragBranchesFetched = true;
+      // No "current" here: the app repo's checkout is irrelevant to which branch the docs come from.
+      return { branches: branches || [], current: "" };
+    },
+    onChange: (value) => {
+      if (selectedRagFlavor() === "dev") lastDevBranch = value;
+    },
+  });
+  document.getElementById("rag-sync-branch-slot")?.appendChild(ragBranchSelector.root);
+  return ragBranchSelector;
 }
 
 function applyRagFlavor() {
   const flavor = selectedRagFlavor();
-  const input = document.getElementById("rag-sync-branch");
+  const selector = getRagBranchSelector();
   const hint = document.getElementById("rag-sync-branch-hint");
-  if (input) {
-    if (flavor === "prod") {
-      if (!input.disabled) lastDevBranch = input.value.trim();
-      input.value = PROD_BRANCH;
-      input.disabled = true;
-      if (hint) hint.textContent = "Prod always uses master. Uploads to support-agent-rag/ and the prod sources.";
-    } else {
-      input.disabled = false;
-      input.value = lastDevBranch;
-      if (hint) hint.textContent = "Pick a branch. Uploads to support-agent-rag-dev/ and the dev sources.";
-      loadRagBranches();
-      input.focus();
-    }
+  if (flavor === "prod") {
+    selector.setValue(PROD_BRANCH, { silent: true });
+    selector.setDisabled(true);
+    if (hint) hint.textContent = "Prod always uses master. Uploads to support-agent-rag/ and the prod sources.";
+  } else {
+    selector.setDisabled(false);
+    selector.setValue(lastDevBranch, { silent: true });
+    if (hint) hint.textContent = "Pick a branch. Uploads to support-agent-rag-dev/ and the dev sources.";
+    if (!ragBranchesFetched) selector.fetch().then(() => selector.setValue(lastDevBranch, { silent: true }));
   }
   loadRagSources("rag-sync-sources", flavor);
 }
@@ -258,7 +252,7 @@ export function initPlayStoreManager() {
     }
 
     const flavor = selectedRagFlavor();
-    const branch = flavor === "prod" ? PROD_BRANCH : (document.getElementById("rag-sync-branch")?.value || "").trim();
+    const branch = flavor === "prod" ? PROD_BRANCH : getRagBranchSelector().getValue();
     if (!branch) {
       showRagModalMessage("Branch is required for Dev", true);
       return;

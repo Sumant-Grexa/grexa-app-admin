@@ -178,10 +178,8 @@
             </div>
           </div>
           <div class="field-group">
-            <label class="field-label" for="rag-sync-branch">Branch</label>
-            <input type="text" id="rag-sync-branch" class="field-input" list="rag-sync-branch-options"
-              value="master" disabled autocomplete="off" spellcheck="false" placeholder="Search branches..." />
-            <datalist id="rag-sync-branch-options"></datalist>
+            <span class="field-label">Branch</span>
+            <div id="rag-sync-branch-slot"></div>
             <span class="field-hint" id="rag-sync-branch-hint">Prod always uses master. Docs are read from docs/support-agent-rag on this branch.</span>
           </div>
           <div class="field-group">
