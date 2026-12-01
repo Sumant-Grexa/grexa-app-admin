@@ -1,5 +1,5 @@
 import { getReleaseConfig } from "../../config/releaseConfig.js";
-import { syncSupportAgentRagDocsToBeacon } from "./beaconDocsSync.js";
+import { buildRagDocsChatMessage, summarizeSourceResults, syncAppRagDocsFromBranch } from "./ragDocs/ragDocsSync.js";
 import { deployWebProd } from "./webDeploy.js";
 
 // ─── Release State ─────────────────────────────────────────────────────────────
@@ -255,15 +255,6 @@ function extractNotePoints(notes) {
     .slice(0, 30);
 }
 
-function buildBeaconDocsChatMessage({ version, documents }) {
-  const lines = [
-    `Beacon docs added for v${version}`,
-    "",
-    ...documents.map((doc) => `• ${doc.fileName}: ${doc.fileUrl}`),
-  ];
-  return { text: lines.join("\n") };
-}
-
 // ─── Facade ────────────────────────────────────────────────────────────────────
 export async function runReleasePipeline(options) {
   const {
@@ -271,8 +262,8 @@ export async function runReleasePipeline(options) {
     githubRepo,
     googleChatWebhookUrl,
     googleChatReleaseNotifyEnabled,
-    googleChatBeaconDocsWebhookUrl,
-    beacon,
+    googleChatRagDocsWebhookUrl,
+    ragDocs,
   } = getReleaseConfig();
   const log = [];
   const append = (line) => {
@@ -300,7 +291,8 @@ export async function runReleasePipeline(options) {
       track,
       userFraction,
       iosReleaseType,
-      syncBeaconDocs = true,
+      syncRagDocs = true,
+      ragSources = [],
     } = options;
 
     const tagName = `v${version}`;
@@ -428,19 +420,17 @@ export async function runReleasePipeline(options) {
       append
     );
 
-    let beaconSyncResult = { created: 0, uploaded: 0, skipped: true, documents: [] };
-    if (syncBeaconDocs) {
-      append("Syncing support-agent-rag docs to Beacon...");
-      beaconSyncResult = await syncSupportAgentRagDocsToBeacon(beacon, version, append);
-      if (!beaconSyncResult.skipped) {
-        if (beaconSyncResult.beaconApiSkipped) {
-          append(`Beacon API skipped by codebase flag. Uploaded to R2: ${beaconSyncResult.uploaded}`);
-        } else {
-          append(`Beacon docs sync complete: created=${beaconSyncResult.created}`);
-        }
+    let ragSyncResult = { skipped: true, uploaded: 0, documents: [], sources: {} };
+    if (syncRagDocs) {
+      append(`Syncing app RAG docs (sources: ${ragSources.length ? ragSources.join(", ") : "none, CDN only"})...`);
+      // App releases ship from master, so they always sync the prod flavor.
+      ragSyncResult = await syncAppRagDocsFromBranch({ ...ragDocs, flavor: "prod" }, version, ragSources, append);
+      if (!ragSyncResult.skipped) {
+        const summary = summarizeSourceResults(ragSyncResult.sources);
+        append(`App RAG docs sync complete: uploaded=${ragSyncResult.uploaded}${summary ? ` · ${summary}` : ""}`);
       }
     } else {
-      append("Skipping Beacon docs sync and bucket upload: disabled in release form.");
+      append("Skipping app RAG docs sync and CDN upload: disabled in release form.");
     }
 
     const googleChatPosts = [];
@@ -467,22 +457,19 @@ export async function runReleasePipeline(options) {
       append("Skipping release notes Google Chat notification: GOOGLE_CHAT_RELEASE_NOTIFY_ENABLED=false.");
     }
 
-    if (googleChatBeaconDocsWebhookUrl && beaconSyncResult.documents?.length) {
-      const beaconDocsPayload = buildBeaconDocsChatMessage({
-        version,
-        documents: beaconSyncResult.documents,
-      });
+    if (googleChatRagDocsWebhookUrl && ragSyncResult.documents?.length) {
+      const ragDocsPayload = buildRagDocsChatMessage({ version, result: ragSyncResult });
       googleChatPosts.push(
-        postGoogleChatRelease(googleChatBeaconDocsWebhookUrl, beaconDocsPayload).then(() => {
-          append("Posted Beacon docs links to the new Google Chat space.");
+        postGoogleChatRelease(googleChatRagDocsWebhookUrl, ragDocsPayload).then(() => {
+          append("Posted app RAG docs links to Google Chat.");
         })
       );
-    } else if (!syncBeaconDocs) {
-      append("Skipping Beacon docs Google Chat notification: disabled in release form.");
-    } else if (!googleChatBeaconDocsWebhookUrl) {
-      append("Skipping Beacon docs Google Chat notification: GOOGLE_CHAT_BEACON_DOCS_WEBHOOK_URL is not configured.");
+    } else if (!syncRagDocs) {
+      append("Skipping app RAG docs Google Chat notification: disabled in release form.");
+    } else if (!googleChatRagDocsWebhookUrl) {
+      append("Skipping app RAG docs Google Chat notification: GOOGLE_CHAT_RAG_DOCS_WEBHOOK_URL is not configured.");
     } else {
-      append("Skipping Beacon docs Google Chat notification: no Beacon docs were created.");
+      append("Skipping app RAG docs Google Chat notification: no docs were uploaded.");
     }
 
     await Promise.all(googleChatPosts);

@@ -1,10 +1,9 @@
 import { api } from "./api.js";
 import { checkAuth, initAuth, showLogin, showApp } from "./auth.js";
-import { renderEnvList, populateSelect, getBranchValue, updateHeaderDot, initDropdowns } from "./render.js";
+import { renderEnvList, updateHeaderDot } from "./render.js";
 import { initLog, openLog, startLogPolling } from "./log.js";
 import { initAddEnvModal, initRemoveEnvModal } from "./envManager.js";
 import { initEnvVarsModal } from "./envVarsModal.js";
-import { initSyncDevEnvModal } from "./syncEnvVarsModal.js";
 
 /* ── State ─────────────────────────────────────────────────────────────────── */
 let statusData = {};
@@ -29,25 +28,11 @@ async function loadStatus() {
 }
 
 /* ── Branches ──────────────────────────────────────────────────────────────── */
+/** Used by each env card's branch selector Fetch button; cached so re-renders keep the list. */
 async function fetchBranches(envId) {
-  const display = document.getElementById(`selector-display-${envId}`);
-  const trigger = document.getElementById(`selector-trigger-${envId}`);
-  const btn     = document.getElementById(`fetch-${envId}`);
-
-  if (display) display.textContent = "Fetching...";
-  if (trigger) trigger.disabled = true;
-  btn.disabled = true;
-
-  try {
-    const data = await api("GET", `/api/branches/${envId}`);
-    branchCache[envId] = { branches: data.branches, current: data.current };
-    populateSelect(envId, branchCache[envId]);
-  } catch (err) {
-    if (display) display.textContent = "Error — try again";
-  } finally {
-    if (trigger) trigger.disabled = false;
-    btn.disabled = false;
-  }
+  const data = await api("GET", `/api/branches/${envId}`);
+  branchCache[envId] = { ...branchCache[envId], branches: data.branches, current: data.current };
+  return branchCache[envId];
 }
 
 /* ── Deploy ────────────────────────────────────────────────────────────────── */
@@ -74,11 +59,9 @@ async function deployBranch(envId, branch, runBuildRunner = false, additionalFla
 /* ── Init ──────────────────────────────────────────────────────────────────── */
 initAuth(() => { showApp(); loadStatus(); });
 initLog(null);
-initDropdowns();
 initAddEnvModal(loadStatus);
 const removeEnvModal = initRemoveEnvModal(loadStatus);
 const envVarsModal   = initEnvVarsModal();
-initSyncDevEnvModal(() => statusData, loadStatus);
 
 document.getElementById("refresh-btn").addEventListener("click", loadStatus);
 

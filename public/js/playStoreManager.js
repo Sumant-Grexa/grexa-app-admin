@@ -1,5 +1,6 @@
-import { startRelease, triggerBeaconDocsSync, getReleaseLog } from "./playStoreApi.js";
-import { openReleaseLog, startReleaseLogPolling } from "./log.js";
+import { startRelease, triggerRagDocsSync, getRagSources, getRagBranches, getReleaseLog } from "./playStoreApi.js";
+import { openReleaseLog, startReleaseLogPolling, openRagSyncLog, startRagSyncLogPolling } from "./log.js";
+import { createBranchSelector } from "./branchSelector.js";
 
 /* ── Module-level state ─────────────────────────────────────────────────────── */
 let releaseLogPollActive = false;
@@ -46,40 +47,136 @@ function setButtonRunning(running) {
   }
 }
 
-function setBeaconModalSubmitRunning(running) {
-  const btn = document.getElementById("beacon-doc-sync-submit");
+function setRagModalSubmitRunning(running) {
+  const btn = document.getElementById("rag-doc-sync-submit");
   if (!btn) return;
-  if (running) {
-    btn.disabled = true;
-    btn.textContent = "Syncing…";
-  } else {
-    btn.disabled = false;
-    btn.textContent = "Sync Beacon Docs";
-  }
+  btn.disabled = running;
+  btn.textContent = running ? "Syncing…" : "Sync App RAG Docs";
 }
 
-function showBeaconModalError(msg) {
-  const el = document.getElementById("beacon-doc-sync-error");
+function showRagModalMessage(msg, isError) {
+  const el = document.getElementById("rag-doc-sync-error");
   if (!el) return;
   el.textContent = msg;
-  el.style.color = "#d32f2f";
+  el.style.color = isError ? "#d32f2f" : "#2e7d32";
   el.classList.remove("hidden");
 }
 
-function showBeaconModalSuccess(msg) {
-  const el = document.getElementById("beacon-doc-sync-error");
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = "#2e7d32";
-  el.classList.remove("hidden");
-}
-
-function hideBeaconModalMessage() {
-  const el = document.getElementById("beacon-doc-sync-error");
+function hideRagModalMessage() {
+  const el = document.getElementById("rag-doc-sync-error");
   if (!el) return;
   el.classList.add("hidden");
   el.textContent = "";
   el.style.color = "";
+}
+
+/* ── RAG source checkboxes (built from GET /rag-sources) ────────────────────── */
+function renderRagSources(containerId, sources) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.replaceChildren();
+
+  if (!sources.length) {
+    const empty = document.createElement("span");
+    empty.className = "rag-source-note";
+    empty.textContent = "No sources registered (CDN upload only).";
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const source of sources) {
+    const inputId = `${containerId}-${source.id}`;
+    const row = document.createElement("div");
+    row.className = `rag-source-row${source.available ? "" : " unavailable"}`;
+
+    const label = document.createElement("label");
+    label.className = "ps-platform-label";
+    label.htmlFor = inputId;
+
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = inputId;
+    input.value = source.id;
+    input.dataset.ragSource = "true";
+    input.checked = Boolean(source.defaultSelected);
+    input.disabled = !source.available;
+
+    const text = document.createElement("span");
+    text.textContent = source.label;
+    label.append(input, text);
+    row.appendChild(label);
+
+    if (source.note) {
+      const note = document.createElement("span");
+      note.className = "rag-source-note";
+      note.textContent = source.note;
+      row.appendChild(note);
+    }
+    container.appendChild(row);
+  }
+}
+
+async function loadRagSources(containerId, flavor = "prod") {
+  try {
+    const { sources } = await getRagSources(flavor);
+    renderRagSources(containerId, Array.isArray(sources) ? sources : []);
+  } catch (err) {
+    const container = document.getElementById(containerId);
+    if (container) container.textContent = `Could not load sources: ${err.message || err}`;
+  }
+}
+
+function selectedRagSources(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return [];
+  return Array.from(container.querySelectorAll("input[data-rag-source]:checked:not(:disabled)")).map(
+    (input) => input.value
+  );
+}
+
+/* ── RAG sync flavor + branch (dev: pick a branch, prod: always master) ────────── */
+const PROD_BRANCH = "master";
+let ragBranchSelector = null;
+let lastDevBranch = "";
+let ragBranchesFetched = false;
+
+function selectedRagFlavor() {
+  return document.querySelector('input[name="rag-sync-flavor"]:checked')?.value || "prod";
+}
+
+function getRagBranchSelector() {
+  if (ragBranchSelector) return ragBranchSelector;
+  ragBranchSelector = createBranchSelector({
+    placeholder: "— select a branch —",
+    loadBranches: async () => {
+      const { branches } = await getRagBranches();
+      ragBranchesFetched = true;
+      // No "current" here: the app repo's checkout is irrelevant to which branch the docs come from.
+      return { branches: branches || [], current: "" };
+    },
+    onChange: (value) => {
+      if (selectedRagFlavor() === "dev") lastDevBranch = value;
+    },
+  });
+  document.getElementById("rag-sync-branch-slot")?.appendChild(ragBranchSelector.root);
+  return ragBranchSelector;
+}
+
+function applyRagFlavor() {
+  const flavor = selectedRagFlavor();
+  const selector = getRagBranchSelector();
+  const hint = document.getElementById("rag-sync-branch-hint");
+  if (flavor === "prod") {
+    selector.setValue(PROD_BRANCH, { silent: true });
+    selector.setDisabled(true);
+    if (hint) hint.textContent = "Prod always uses master. Uploads to support-agent-rag/ and the prod sources.";
+  } else {
+    selector.setDisabled(false);
+    selector.setValue(lastDevBranch, { silent: true });
+    if (hint) hint.textContent = "Pick a branch. Uploads to support-agent-rag-dev/ and the dev sources.";
+    if (!ragBranchesFetched) selector.fetch().then(() => selector.setValue(lastDevBranch, { silent: true }));
+  }
+  loadRagSources("rag-sync-sources", flavor);
 }
 
 function showError(msg) {
@@ -114,53 +211,62 @@ function startPolling(version) {
 
 /* ── Init ───────────────────────────────────────────────────────────────────── */
 export function initPlayStoreManager() {
-  /* Beacon Doc Sync modal open/close */
-  const beaconModal = document.getElementById("beacon-doc-sync-modal");
-  const beaconForm = document.getElementById("beacon-doc-sync-form");
-  document.getElementById("beacon-doc-sync-open-btn")?.addEventListener("click", () => {
-    hideBeaconModalMessage();
-    beaconModal?.classList.remove("hidden");
+  /* Sync App RAG Docs modal open/close */
+  const ragModal = document.getElementById("rag-doc-sync-modal");
+  const ragForm = document.getElementById("rag-doc-sync-form");
+  const closeRagModal = () => ragModal?.classList.add("hidden");
+  document.getElementById("rag-doc-sync-open-btn")?.addEventListener("click", () => {
+    hideRagModalMessage();
+    ragModal?.classList.remove("hidden");
+    applyRagFlavor();
   });
-  document.getElementById("beacon-doc-sync-close")?.addEventListener("click", () => {
-    beaconModal?.classList.add("hidden");
+  document.querySelectorAll('input[name="rag-sync-flavor"]').forEach((radio) =>
+    radio.addEventListener("change", applyRagFlavor)
+  );
+  document.getElementById("rag-doc-sync-close")?.addEventListener("click", closeRagModal);
+  document.getElementById("rag-doc-sync-cancel")?.addEventListener("click", closeRagModal);
+  ragModal?.addEventListener("click", (e) => {
+    if (e.target === ragModal) closeRagModal();
   });
-  document.getElementById("beacon-doc-sync-cancel")?.addEventListener("click", () => {
-    beaconModal?.classList.add("hidden");
-  });
-  beaconModal?.addEventListener("click", (e) => {
-    if (e.target === beaconModal) beaconModal.classList.add("hidden");
-  });
-  beaconForm?.addEventListener("submit", async (e) => {
+  ragForm?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    hideBeaconModalMessage();
+    hideRagModalMessage();
 
-    const version = (document.getElementById("beacon-sync-version")?.value || "").trim();
+    const version = (document.getElementById("rag-sync-version")?.value || "").trim();
     if (!version) {
-      showBeaconModalError("Version is required");
+      showRagModalMessage("Version is required", true);
       return;
     }
 
-    setBeaconModalSubmitRunning(true);
-    try {
-      const result = await triggerBeaconDocsSync({ version });
-      const created = Number(result?.created || 0);
-      if (result?.skipped) {
-        showBeaconModalError("Beacon docs sync skipped. Check server env configuration.");
-      } else {
-        showBeaconModalSuccess(`Beacon docs sync complete. Created ${created} document(s).`);
-      }
-      await openReleaseLog(version ? `Beacon Doc Sync v${version}` : "Beacon Doc Sync");
-    } catch (err) {
-      showBeaconModalError(err.message || "Failed to trigger Beacon Doc Sync");
-    } finally {
-      setBeaconModalSubmitRunning(false);
+    const flavor = selectedRagFlavor();
+    const branch = flavor === "prod" ? PROD_BRANCH : getRagBranchSelector().getValue();
+    if (!branch) {
+      showRagModalMessage("Branch is required for Dev", true);
+      return;
     }
+    if (flavor === "dev") lastDevBranch = branch;
+
+    const sources = selectedRagSources("rag-sync-sources");
+    setRagModalSubmitRunning(true);
+    try {
+      await triggerRagDocsSync({ version, sources, flavor, branch });
+    } catch (err) {
+      showRagModalMessage(err.message || "Failed to start app RAG docs sync", true);
+      setRagModalSubmitRunning(false);
+      return;
+    }
+
+    // Runs in the background: close the modal so the live log in the side drawer is visible.
+    closeRagModal();
+    await openRagSyncLog(`RAG Docs v${version} (${flavor} · ${branch})`);
+    startRagSyncLogPolling(() => setRagModalSubmitRunning(false));
   });
 
   /* Release App modal open/close */
   const modal = document.getElementById("release-app-modal");
   document.getElementById("release-app-btn")?.addEventListener("click", async () => {
     modal?.classList.remove("hidden");
+    loadRagSources("ps-rag-sources");
     try {
       const data = await getReleaseLog();
       setStatusBadge(data.status || "idle");
@@ -211,6 +317,13 @@ export function initPlayStoreManager() {
     });
   }
 
+  /* RAG sync checkbox → enable/disable the source list */
+  const ragSyncCheckbox = document.getElementById("ps-sync-rag-docs");
+  const ragSourceList = document.getElementById("ps-rag-sources");
+  ragSyncCheckbox?.addEventListener("change", () => {
+    ragSourceList?.classList.toggle("disabled", !ragSyncCheckbox.checked);
+  });
+
   /* Form submit */
   const form = document.getElementById("ps-release-form");
   if (!form) return;
@@ -230,14 +343,15 @@ export function initPlayStoreManager() {
     const releasePassword = (document.getElementById("ps-password")?.value || "").trim();
     const version = (document.getElementById("ps-version")?.value || "").trim();
     const releaseNotes = (document.getElementById("ps-notes")?.value || "").trim();
-    const syncBeaconDocs = Boolean(document.getElementById("ps-sync-beacon-docs")?.checked);
+    const syncRagDocs = Boolean(ragSyncCheckbox?.checked);
+    const ragSources = syncRagDocs ? selectedRagSources("ps-rag-sources") : [];
 
     if (!version) {
       showError("Version is required");
       return;
     }
 
-    const payload = { releasePassword, version, platforms, releaseNotes, syncBeaconDocs };
+    const payload = { releasePassword, version, platforms, releaseNotes, syncRagDocs, ragSources };
 
     /* Android-specific fields */
     if (platforms.includes("android")) {

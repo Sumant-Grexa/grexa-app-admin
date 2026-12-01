@@ -1,3 +1,5 @@
+import { createBranchSelector } from "./branchSelector.js";
+
 export function timeAgo(iso) {
   if (!iso) return "—";
   const diff = Date.now() - new Date(iso).getTime();
@@ -30,55 +32,16 @@ export function updateHeaderDot(deploying) {
 /** Per-env deploy flavor choice ("dev" | "prod"), kept across re-renders. */
 const flavorChoice = {};
 
-/** Returns the currently selected branch value for an env. */
-export function getBranchValue(envId) {
-  return document.getElementById(`select-wrap-${envId}`)?.dataset.selected ?? "";
-}
-
 export function getFlavor(envId) {
   return flavorChoice[envId] || "dev";
 }
 
-export function populateSelect(envId, { branches, current }, disabled = false) {
-  const wrap = document.getElementById(`select-wrap-${envId}`);
-  if (!wrap) return;
-
-  const optsEl = document.getElementById(`options-${envId}`);
-  optsEl.innerHTML = "";
-
-  branches.forEach((b) => {
-    const opt = document.createElement("div");
-    opt.className = "branch-option" + (b === current ? " is-current" : "");
-    opt.dataset.value = b;
-    opt.textContent = b;
-    optsEl.appendChild(opt);
-  });
-
-  if (current) {
-    wrap.dataset.selected = current;
-    const display = document.getElementById(`selector-display-${envId}`);
-    if (display) display.textContent = current;
-    Array.from(optsEl.children).forEach((o) =>
-      o.classList.toggle("selected", o.dataset.value === current)
-    );
-  }
-
-  const deployBtn = document.getElementById(`deploy-${envId}`);
-  if (deployBtn) deployBtn.disabled = !wrap.dataset.selected || disabled;
-}
-
-export function initDropdowns() {
-  document.addEventListener("click", () => {
-    document.querySelectorAll(".branch-dropdown:not(.hidden)").forEach((dd) =>
-      dd.classList.add("hidden")
-    );
-  });
-}
-
 /**
  * @param {Record<string, any>} data
- * @param {Record<string, any>} branchCache
+ * @param {Record<string, { branches: string[], current: string, selected?: string }>} branchCache
+ *   per-env fetched branches + the user's pick, kept across re-renders
  * @param {{ onFetch, onDeploy, onViewLog, onRemove, onEnvVars }} callbacks
+ *   onFetch(envId) must resolve to { branches, current }
  */
 export function renderEnvList(data, branchCache, { onFetch, onDeploy, onViewLog, onRemove, onEnvVars }) {
   const list = document.getElementById("env-list");
@@ -139,23 +102,7 @@ export function renderEnvList(data, branchCache, { onFetch, onDeploy, onViewLog,
         : '<span class="time-none">No deploys yet</span>'}
       </div>
 
-      <div class="card-deploy-row">
-        <div class="branch-selector-wrap" id="select-wrap-${id}" data-selected="">
-          <button type="button" class="selector-trigger" id="selector-trigger-${id}" ${isDeploying ? "disabled" : ""}>
-            <span class="selector-display" id="selector-display-${id}">— fetch branches —</span>
-            <svg class="selector-caret" viewBox="0 0 10 6" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <div class="branch-dropdown hidden" id="dropdown-${id}">
-            <div class="dropdown-search-wrap">
-              <input type="text" class="dropdown-search" id="search-${id}" placeholder="Search branches..." autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="dropdown-options" id="options-${id}"></div>
-          </div>
-        </div>
-        <button class="btn-fetch" id="fetch-${id}" ${isDeploying ? "disabled" : ""}>Fetch</button>
-      </div>
+      <div class="card-deploy-row" id="branch-slot-${id}"></div>
 
       <div class="card-flavor-row">
         <label class="flavor-label">
@@ -193,62 +140,29 @@ export function renderEnvList(data, branchCache, { onFetch, onDeploy, onViewLog,
 
     list.appendChild(card);
 
-    // ── Dropdown wiring ──────────────────────────────────────────────────────
-    const trigger = document.getElementById(`selector-trigger-${id}`);
-    const dropdown = document.getElementById(`dropdown-${id}`);
-    const searchEl = document.getElementById(`search-${id}`);
-    const optsEl = document.getElementById(`options-${id}`);
-    const wrap = document.getElementById(`select-wrap-${id}`);
+    // ── Branch selector ──────────────────────────────────────────────────────
     const deployBtn = document.getElementById(`deploy-${id}`);
-
-    trigger.addEventListener("click", (e) => {
-      e.stopPropagation();
-      document.querySelectorAll(".branch-dropdown:not(.hidden)").forEach((dd) => {
-        if (dd !== dropdown) dd.classList.add("hidden");
-      });
-      dropdown.classList.toggle("hidden");
-      if (!dropdown.classList.contains("hidden")) {
-        searchEl.value = "";
-        Array.from(optsEl.children).forEach((o) => (o.style.display = ""));
-        searchEl.focus();
-      }
+    const selector = createBranchSelector({
+      disabled: isDeploying,
+      loadBranches: () => onFetch(id),
+      onChange: (value) => {
+        if (branchCache[id]) branchCache[id].selected = value;
+        deployBtn.disabled = !value || isDeploying;
+      },
     });
-
-    dropdown.addEventListener("click", (e) => e.stopPropagation());
-
-    searchEl.addEventListener("input", () => {
-      const q = searchEl.value.toLowerCase();
-      Array.from(optsEl.children).forEach((o) => {
-        o.style.display = o.dataset.value.toLowerCase().includes(q) ? "" : "none";
-      });
-    });
-
-    searchEl.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") dropdown.classList.add("hidden");
-    });
-
-    optsEl.addEventListener("click", (e) => {
-      const opt = e.target.closest(".branch-option");
-      if (!opt) return;
-      const val = opt.dataset.value;
-      wrap.dataset.selected = val;
-      document.getElementById(`selector-display-${id}`).textContent = val;
-      dropdown.classList.add("hidden");
-      Array.from(optsEl.children).forEach((o) =>
-        o.classList.toggle("selected", o.dataset.value === val)
-      );
-      deployBtn.disabled = isDeploying;
-    });
+    document.getElementById(`branch-slot-${id}`).appendChild(selector.root);
+    if (branchCache[id]) {
+      const saved = branchCache[id].selected; // read first: setBranches fires onChange
+      selector.setBranches(branchCache[id]);
+      if (saved && branchCache[id].branches.includes(saved)) selector.setValue(saved);
+    }
 
     card.querySelectorAll(`input[name="flavor-${id}"]`).forEach((r) =>
       r.addEventListener("change", () => { flavorChoice[id] = r.value; })
     );
 
-    document.getElementById(`fetch-${id}`)
-      .addEventListener("click", () => onFetch(id));
-
     deployBtn.addEventListener("click", () => {
-      const b = getBranchValue(id);
+      const b = selector.getValue();
       const runBuildRunner = document.getElementById(`build-runner-${id}`)?.checked ?? false;
       const flavor = getFlavor(id);
       const additionalFlags = isDevEnv && flavor === "dev"
@@ -265,9 +179,5 @@ export function renderEnvList(data, branchCache, { onFetch, onDeploy, onViewLog,
 
     const envVarsBtn = document.getElementById(`envvars-${id}`);
     if (envVarsBtn) envVarsBtn.addEventListener("click", () => onEnvVars && onEnvVars(id, env.label));
-
-    if (branchCache[id]) {
-      populateSelect(id, branchCache[id], isDeploying);
-    }
   }
 }

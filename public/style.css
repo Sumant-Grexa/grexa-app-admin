@@ -162,24 +162,6 @@ header {
 .btn-ghost:hover       { border-color: var(--border2); color: var(--text); }
 .btn-ghost.muted       { color: var(--border2); }
 .btn-ghost.muted:hover { color: var(--muted); }
-.btn-sync-dev {
-  border-color: #c7d2fe;
-  color: #4338ca;
-}
-.btn-sync-dev:hover {
-  border-color: #a5b4fc;
-  color: #3730a3;
-  background: #eef2ff;
-}
-.btn-test-staging {
-  border-color: #bbf7d0;
-  color: #166534;
-}
-.btn-test-staging:hover {
-  border-color: #86efac;
-  color: #14532d;
-  background: #f0fdf4;
-}
 
 .status-dot {
   width: 7px; height: 7px;
@@ -357,7 +339,15 @@ main {
 .deploy-flags-input::placeholder { color: var(--border2); }
 .deploy-flags-input:disabled { opacity: .5; cursor: not-allowed; }
 
-/* ── Custom searchable branch selector ─────────────────────────────────────── */
+/* ── Custom searchable branch selector (public/js/branchSelector.js) ────────── */
+.branch-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
 .branch-selector-wrap {
   position: relative;
   flex: 1;
@@ -856,10 +846,6 @@ main {
   max-width: calc(100vw - 32px);
 }
 
-.modal-box-test-staging {
-  width: min(1180px, calc(100vw - 32px));
-}
-
 .env-vars-tabs {
   display: flex;
   gap: 4px;
@@ -913,86 +899,6 @@ main {
   max-height: 180px;
   margin-top: 10px;
   border-radius: var(--radius);
-}
-
-.sync-progress-wrap {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg3);
-  padding: 10px;
-}
-
-.sync-progress-title {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.sync-progress-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.sync-progress-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-}
-
-.sync-progress-env {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sync-progress-note {
-  font-size: 11px;
-  color: var(--muted);
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sync-status-badge {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 20px;
-  border: 1px solid;
-  white-space: nowrap;
-}
-
-.sync-status-badge.pending {
-  color: var(--muted);
-  background: var(--bg2);
-  border-color: var(--border2);
-}
-
-.sync-status-badge.ongoing {
-  color: var(--yellow);
-  background: #fef9c3;
-  border-color: #fcd34d;
-  animation: pulse 1.2s infinite;
-}
-
-.sync-status-badge.done {
-  color: var(--green);
-  background: #f0fdf4;
-  border-color: #86efac;
-}
-
-.sync-status-badge.failed {
-  color: var(--red);
-  background: #fef2f2;
-  border-color: #fca5a5;
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────────── */
@@ -1189,3 +1095,33 @@ main {
 }
 .flavor-label:has(input:disabled) { opacity: .4; cursor: not-allowed; }
 .flavor-label input { accent-color: var(--accent, #6c63ff); }
+
+/* ── App RAG docs source checkboxes ─────────────────────────────────────────── */
+.rag-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 22px;
+}
+
+.rag-source-list.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.rag-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rag-source-row.unavailable .ps-platform-label {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+
+.rag-source-note {
+  font-size: 11px;
+  color: var(--muted);
+}
