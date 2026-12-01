@@ -42,9 +42,7 @@
         <span id="header-status-dot" class="status-dot idle"></span>
         <button id="refresh-btn" class="btn-ghost">Refresh</button>
         <button id="add-env-btn" class="btn-ghost">+ Add Env</button>
-        <button id="sync-dev-envs-btn" class="btn-ghost btn-sync-dev">Sync Dev Envs</button>
-        <button id="beacon-doc-sync-open-btn" class="btn-ghost">Beacon Doc Sync</button>
-        <button id="test-staging-open-btn" class="btn-ghost btn-test-staging">Test Staging</button>
+        <button id="rag-doc-sync-open-btn" class="btn-ghost">Sync App RAG Docs</button>
         <button id="release-app-btn" class="btn-release-header">&#9652; Release App</button>
         <button id="logout-btn" class="btn-ghost muted">Logout</button>
       </div>
@@ -153,62 +151,30 @@
     </div>
   </div>
 
-  <!-- Sync All Dev Env Vars Modal -->
-  <div id="sync-dev-envs-modal" class="modal-overlay hidden">
-    <div class="modal-box modal-box-wide">
-      <div class="modal-header">
-        <span class="modal-title">Sync All Dev Env .env Files</span>
-        <button class="modal-close" id="sync-dev-envs-close">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="field-hint">Copies <code>.env.dev</code> and <code>.env.prod</code> from the selected reference env to all dev env repositories, then runs build_runner clean + build for each.</p>
-        <div class="field-group">
-          <label class="field-label" for="sync-dev-envs-password">Password</label>
-          <input type="password" id="sync-dev-envs-password" class="field-input" placeholder="Enter env-vars password"
-            autocomplete="current-password" />
-          <p id="sync-dev-envs-password-error" class="error-msg hidden"></p>
-        </div>
-        <div class="field-group">
-          <label class="field-label" for="sync-dev-envs-reference">Reference Environment</label>
-          <select id="sync-dev-envs-reference" class="field-input"></select>
-          <span id="sync-dev-envs-reference-hint" class="field-hint">Default reference: preprod-web</span>
-        </div>
-        <div id="sync-dev-envs-progress-wrap" class="sync-progress-wrap hidden">
-          <div class="sync-progress-title">Target Status</div>
-          <div id="sync-dev-envs-progress-list" class="sync-progress-list"></div>
-        </div>
-        <p id="sync-dev-envs-error" class="error-msg hidden"></p>
-      </div>
-      <div id="sync-dev-envs-log-wrap" class="env-vars-log-wrap hidden">
-        <pre id="sync-dev-envs-log" class="log-output env-vars-log"></pre>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-ghost" id="sync-dev-envs-cancel">Cancel</button>
-        <button type="button" class="btn-primary" id="sync-dev-envs-run">Sync All &amp; Run</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Beacon Doc Sync Modal -->
-  <div id="beacon-doc-sync-modal" class="modal-overlay hidden">
+  <!-- Sync App RAG Docs Modal -->
+  <div id="rag-doc-sync-modal" class="modal-overlay hidden">
     <div class="modal-box">
       <div class="modal-header">
-        <span class="modal-title">Beacon Doc Sync</span>
-        <button class="modal-close" id="beacon-doc-sync-close">&times;</button>
+        <span class="modal-title">Sync App RAG Docs</span>
+        <button class="modal-close" id="rag-doc-sync-close">&times;</button>
       </div>
-      <form id="beacon-doc-sync-form">
+      <form id="rag-doc-sync-form">
         <div class="modal-body">
           <div class="field-group">
-            <label class="field-label" for="beacon-sync-version">Version</label>
-            <input type="text" id="beacon-sync-version" class="field-input" placeholder="e.g. 2.36.1"
+            <label class="field-label" for="rag-sync-version">Version</label>
+            <input type="text" id="rag-sync-version" class="field-input" placeholder="e.g. 2.36.1"
               autocomplete="off" />
-            <span class="field-hint">Runs docs sync only for this app version.</span>
+            <span class="field-hint">Uploads docs for this app version to the CDN, then publishes them to the selected sources.</span>
           </div>
-          <p id="beacon-doc-sync-error" class="error-msg hidden"></p>
+          <div class="field-group">
+            <span class="field-label">Publish to</span>
+            <div id="rag-sync-sources" class="rag-source-list"></div>
+          </div>
+          <p id="rag-doc-sync-error" class="error-msg hidden"></p>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn-ghost" id="beacon-doc-sync-cancel">Cancel</button>
-          <button type="submit" class="btn-primary" id="beacon-doc-sync-submit">Sync Beacon Docs</button>
+          <button type="button" class="btn-ghost" id="rag-doc-sync-cancel">Cancel</button>
+          <button type="submit" class="btn-primary" id="rag-doc-sync-submit">Sync App RAG Docs</button>
         </div>
       </form>
     </div>
@@ -295,11 +261,13 @@
           </div>
 
           <div class="field-group">
-            <label class="ps-platform-label" for="ps-sync-beacon-docs">
-              <input type="checkbox" id="ps-sync-beacon-docs" checked />
-              <span>Sync Beacon docs after release</span>
+            <label class="ps-platform-label" for="ps-sync-rag-docs">
+              <input type="checkbox" id="ps-sync-rag-docs" checked />
+              <span>Sync app RAG docs after release</span>
             </label>
-            <span class="field-hint">If unchecked, Beacon sync and bucket upload are skipped.</span>
+            <span class="field-hint">Docs are uploaded to the CDN, then published to:</span>
+            <div id="ps-rag-sources" class="rag-source-list"></div>
+            <span class="field-hint">If unchecked, the CDN upload and all sources are skipped.</span>
           </div>
 
           <!-- Release password -->
@@ -330,75 +298,6 @@
     </div>
   </div>
 
-  <!-- Test Staging Modal -->
-  <div id="test-staging-modal" class="modal-overlay hidden">
-    <div class="modal-box modal-box-test-staging">
-      <div class="modal-header">
-        <span class="modal-title">Test Staging <span id="ts-status-badge" class="deploy-badge idle">IDLE</span></span>
-        <button class="modal-close" id="test-staging-close">&times;</button>
-      </div>
-
-      <form id="test-staging-form">
-        <div class="modal-body">
-          <div class="field-group">
-            <label class="field-label" for="ts-env-select">Environment</label>
-            <select id="ts-env-select" class="field-input">
-              <option value="">Select environment</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <div class="field-inline-row">
-              <label class="field-label" for="ts-module-trigger">Module</label>
-              <button type="button" class="btn-ghost btn-inline-ghost" id="ts-module-change-btn">Change</button>
-            </div>
-            <div class="branch-selector-wrap" id="ts-module-wrap" data-selected="">
-              <button type="button" class="selector-trigger" id="ts-module-trigger">
-                <span class="selector-display" id="ts-module-display">Loading modules...</span>
-                <svg class="selector-caret" viewBox="0 0 10 6" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <div class="branch-dropdown hidden" id="ts-module-dropdown">
-                <div class="dropdown-search-wrap">
-                  <input type="text" class="dropdown-search" id="ts-module-search" placeholder="Search modules..." autocomplete="off" spellcheck="false" />
-                </div>
-                <div class="dropdown-options" id="ts-module-options"></div>
-              </div>
-            </div>
-            <span class="field-hint" id="ts-module-hint">No module selected. Open dropdown to fetch/search modules.</span>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="ts-status-trigger">Status</label>
-            <div class="branch-selector-wrap" id="ts-status-wrap">
-              <button type="button" class="selector-trigger" id="ts-status-trigger">
-                <span class="selector-display" id="ts-status-display">All statuses</span>
-                <svg class="selector-caret" viewBox="0 0 10 6" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <div class="branch-dropdown hidden" id="ts-status-dropdown">
-                <div class="dropdown-search-wrap">
-                  <input type="text" class="dropdown-search" id="ts-status-search" placeholder="Search statuses..." autocomplete="off" spellcheck="false" />
-                </div>
-                <div class="dropdown-options" id="ts-status-options"></div>
-              </div>
-            </div>
-            <span class="field-hint">Status options are fixed. You can select multiple statuses.</span>
-          </div>
-
-          <p id="ts-error" class="error-msg hidden"></p>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn-ghost" id="test-staging-cancel">Cancel</button>
-          <button type="submit" class="btn-primary" id="ts-start-btn">Start Test Staging</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Log Drawer -->
   <div id="log-drawer" class="log-drawer hidden">
     <div class="drawer-header">
@@ -409,7 +308,6 @@
   </div>
 
   <script type="module" src="js/playStoreManager.js"></script>
-  <script type="module" src="js/testStagingManager.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 

@@ -4,8 +4,9 @@ import {
   startRelease,
   getReleaseStatus,
   getReleaseLog,
-  testBeaconDocsSync,
-  triggerBeaconDocsSync,
+  getRagSources,
+  testRagDocsSync,
+  triggerRagDocsSync,
 } from "../controllers/playStoreController.js";
 
 const router = Router();
@@ -13,7 +14,8 @@ const router = Router();
 router.post("/play-store/release", requireAuth, startRelease);
 router.get("/play-store/status", requireAuth, getReleaseStatus);
 router.get("/play-store/log", requireAuth, getReleaseLog);
-router.post("/play-store/test-beacon-docs-sync", requireAuth, testBeaconDocsSync);
-router.post("/play-store/beacon-docs-sync", requireAuth, triggerBeaconDocsSync);
+router.get("/play-store/rag-sources", requireAuth, getRagSources);
+router.post("/play-store/test-rag-docs-sync", requireAuth, testRagDocsSync);
+router.post("/play-store/rag-docs-sync", requireAuth, triggerRagDocsSync);
 
 export default router;
