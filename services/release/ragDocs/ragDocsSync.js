@@ -126,7 +126,12 @@ async function runSource(source, config, documents, appVersion, append) {
   try {
     const ctx = await source.connect(config, (line) => append(`${label}: ${line}`));
     for (const batch of chunkBy(documents, BATCH_SIZE)) {
-      await Promise.all(batch.map((doc) => source.publish(ctx, doc, appVersion)));
+      await Promise.all(
+        batch.map(async (doc) => {
+          await source.publish(ctx, doc, appVersion);
+          append(`${label}: ✓ ${doc.relativePath}`);
+        })
+      );
       created += batch.length;
       append(`${label}: created ${created}/${documents.length}`);
     }

@@ -6,11 +6,20 @@ const openTabs = {};
 let activeTabId = null;
 const pollers = {};
 const RELEASE_TAB_ID = "__app_release__";
+const RAG_SYNC_TAB_ID = "__rag_docs_sync__";
+
+/** Special (non-env) tabs: where their log lives. Done when status leaves "running". */
+const SPECIAL_TABS = {
+  [RELEASE_TAB_ID]: "/api/play-store/log",
+  [RAG_SYNC_TAB_ID]: "/api/play-store/rag-docs-sync/status",
+};
+function logPathFor(tabId) {
+  return SPECIAL_TABS[tabId] || `/api/deploy-log/${tabId}`;
+}
 
 function getDrawer()    { return document.getElementById("log-drawer"); }
 function getTabsEl()    { return document.getElementById("drawer-tabs"); }
 function getOutputEl()  { return document.getElementById("drawer-log-output"); }
-function isReleaseTab(tabId) { return tabId === RELEASE_TAB_ID; }
 
 function renderTabs() {
   const tabsEl = getTabsEl();
@@ -43,9 +52,11 @@ function renderLog(envId) {
       return `<span class="log-line-err">${esc(line)}</span>`;
     if (line.startsWith("Merge conflict"))
       return `<span class="log-line-err">${esc(line)}</span>`;
-    if (line.includes("✗") || line.startsWith("Pipeline failed:"))
+    if (line.includes("✗") || line.startsWith("Pipeline failed:") || /\bFAILED\b/.test(line))
       return `<span class="log-line-err">${esc(line)}</span>`;
-    if (/^(Fetching|Checking|Running|Syncing|Clearing|Copying|Discarding)/.test(line))
+    if (/^WARNING/.test(line.trim()))
+      return `<span class="log-line-err">${esc(line)}</span>`;
+    if (/^(Fetching|Checking|Running|Syncing|Clearing|Copying|Discarding|Uploading|RAG docs flavor|Manual app RAG|Docs read from|Logging in)/.test(line))
       return `<span class="log-line-step">${esc(line)}</span>`;
     if (/^(Dispatching|Finalizing|\[android\]|\[ios\]|Tag already exists:|Generated GitHub release notes|Skipping Google Chat notification)/.test(line))
       return `<span class="log-line-step">${esc(line)}</span>`;
@@ -114,8 +125,7 @@ export async function openLog(envId, label) {
 
 export async function refreshLog(envId) {
   try {
-    const path = isReleaseTab(envId) ? "/api/play-store/log" : `/api/deploy-log/${envId}`;
-    const data = await api("GET", path);
+    const data = await api("GET", logPathFor(envId));
     if (openTabs[envId]) openTabs[envId].log = data.log ?? [];
     if (activeTabId === envId) renderLog(envId);
     return data;
@@ -127,11 +137,10 @@ function startPollingForTab(envId, onDone) {
   if (pollers[envId]) return;
   pollers[envId] = setInterval(async () => {
     try {
-      const path = isReleaseTab(envId) ? "/api/play-store/log" : `/api/deploy-log/${envId}`;
-      const data = await api("GET", path);
+      const data = await api("GET", logPathFor(envId));
       if (openTabs[envId]) openTabs[envId].log = data.log ?? [];
       if (activeTabId === envId) renderLog(envId);
-      const done = isReleaseTab(envId)
+      const done = SPECIAL_TABS[envId]
         ? data.status === "success" || data.status === "error" || data.status === "idle"
         : data.status !== "deploying";
       if (done) {
@@ -157,4 +166,12 @@ export async function openReleaseLog(label = "App Release") {
 
 export function startReleaseLogPolling(onDone) {
   startPollingForTab(RELEASE_TAB_ID, onDone);
+}
+
+export async function openRagSyncLog(label = "RAG Docs Sync") {
+  return openLog(RAG_SYNC_TAB_ID, label);
+}
+
+export function startRagSyncLogPolling(onDone) {
+  startPollingForTab(RAG_SYNC_TAB_ID, onDone);
 }

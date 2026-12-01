@@ -1,5 +1,5 @@
 import { startRelease, triggerRagDocsSync, getRagSources, getRagBranches, getReleaseLog } from "./playStoreApi.js";
-import { openReleaseLog, startReleaseLogPolling } from "./log.js";
+import { openReleaseLog, startReleaseLogPolling, openRagSyncLog, startRagSyncLogPolling } from "./log.js";
 import { createBranchSelector } from "./branchSelector.js";
 
 /* ── Module-level state ─────────────────────────────────────────────────────── */
@@ -179,19 +179,6 @@ function applyRagFlavor() {
   loadRagSources("rag-sync-sources", flavor);
 }
 
-function describeRagSyncResult(result) {
-  const parts = [`Uploaded ${Number(result?.uploaded || 0)} doc(s) to CDN`];
-  let hasFailure = false;
-  for (const source of Object.values(result?.sources || {})) {
-    if (source.status === "ok") parts.push(`${source.label}: ${source.created} created`);
-    else if (source.status === "failed") {
-      hasFailure = true;
-      parts.push(`${source.label}: failed (${source.error})`);
-    } else parts.push(`${source.label}: skipped (${source.note})`);
-  }
-  return { text: parts.join(" · "), hasFailure };
-}
-
 function showError(msg) {
   const el = document.getElementById("ps-error");
   if (!el) return;
@@ -262,19 +249,17 @@ export function initPlayStoreManager() {
     const sources = selectedRagSources("rag-sync-sources");
     setRagModalSubmitRunning(true);
     try {
-      const result = await triggerRagDocsSync({ version, sources, flavor, branch });
-      if (result?.skipped) {
-        showRagModalMessage("App RAG docs sync skipped: no markdown docs found.", true);
-      } else {
-        const { text, hasFailure } = describeRagSyncResult(result);
-        showRagModalMessage(text, hasFailure);
-      }
-      await openReleaseLog(`App RAG Docs Sync v${version} (${flavor} · ${branch})`);
+      await triggerRagDocsSync({ version, sources, flavor, branch });
     } catch (err) {
-      showRagModalMessage(err.message || "Failed to sync app RAG docs", true);
-    } finally {
+      showRagModalMessage(err.message || "Failed to start app RAG docs sync", true);
       setRagModalSubmitRunning(false);
+      return;
     }
+
+    // Runs in the background: close the modal so the live log in the side drawer is visible.
+    closeRagModal();
+    await openRagSyncLog(`RAG Docs v${version} (${flavor} · ${branch})`);
+    startRagSyncLogPolling(() => setRagModalSubmitRunning(false));
   });
 
   /* Release App modal open/close */

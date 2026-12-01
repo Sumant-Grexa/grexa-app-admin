@@ -16,9 +16,11 @@ async function readErrorDetails(response) {
   return text || response.statusText;
 }
 
-/** Login response shape isn't pinned down yet — check the common places a JWT lives. */
+/** Login response: { data: { authToken: { token, expiry }, user, orgs }, success }. Other spots kept as fallbacks. */
 function extractJwt(payload) {
   const candidates = [
+    payload?.data?.authToken?.token,
+    payload?.authToken?.token,
     payload?.token,
     payload?.accessToken,
     payload?.access_token,
@@ -79,7 +81,8 @@ export const bgaSource = {
       throw new Error(`BGA login succeeded but no JWT found in response (top-level keys: ${keys}).`);
     }
 
-    log("BGA login successful.");
+    const expiry = payload?.data?.authToken?.expiry;
+    log(`BGA login successful${expiry ? ` (token expires ${expiry})` : ""}.`);
     return { config, jwt };
   },
 
