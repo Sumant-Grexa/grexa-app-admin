@@ -8,7 +8,7 @@ import { docCodeForRelativePath } from "../docEntries.js";
 
 const DEFAULT_BASE_URL = "https://services.grexa.ai";
 const LOGIN_PATH = "/user-service/v1/auth/password-login";
-const RAG_DOCUMENTS_PATH = "/bga-service-internal/v1/admin/rag-documents";
+const RAG_DOCUMENTS_PATH = "/bga-service/v1/admin/rag-documents";
 const TOOL_CODES = Object.freeze(["none"]);
 
 async function readErrorDetails(response) {
