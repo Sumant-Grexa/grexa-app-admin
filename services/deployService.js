@@ -2,6 +2,7 @@ import { exec } from "child_process";
 import { promisify } from "util";
 import simpleGit from "simple-git";
 import { getEnvs } from "../config/environments.js";
+import { deployProdFlavorToEnv } from "./release/webDeploy.js";
 
 const execAsync = promisify(exec);
 
@@ -54,6 +55,14 @@ async function runDeploy(envId) {
   try {
     const { targetBranch } = deployState[envId];
 
+    if (deployState[envId].flavor === "prod") {
+      await deployProdFlavorToEnv(env, targetBranch, append, {
+        runBuildRunner: deployState[envId].runBuildRunner,
+      });
+      setState(envId, { status: "success", branch: targetBranch, finishedAt: new Date().toISOString() });
+      return;
+    }
+
     append(`Fetching latest from remote...`);
     await git.fetch(["--prune"]);
 
@@ -65,34 +74,37 @@ async function runDeploy(envId) {
     await git.checkout(targetBranch);
     await git.pull("origin", targetBranch, ["--ff-only"]);
 
-    append(`Running dart run build_runner build --delete-conflicting-outputs`);
+    const { runBuildRunner } = deployState[envId];
+    if (runBuildRunner) {
+      const runCmd = (cmd) =>
+        new Promise((resolve, reject) => {
+          append(`Running ${cmd}`);
+          const child = exec(cmd, { cwd: env.repoPath });
+          const pipe = (/** @type {unknown} */ data) =>
+            String(data).trim().split("\n").forEach((l) => l && append(`  ${l}`));
+          child.stdout?.on("data", pipe);
+          child.stderr?.on("data", pipe);
+          child.on("close", (code) =>
+            code === 0 ? resolve(undefined) : reject(new Error(`"${cmd}" exited with code ${code}`))
+          );
+        });
+
+      await runCmd(`dart run build_runner clean`);
+      await runCmd(`dart run build_runner build --delete-conflicting-outputs`);
+    } else {
+      append(`Skipping build_runner (not requested)`);
+    }
+
+    let flutterBuildCmd = `flutter build web --dart-define=FLAVOR=${env.flavor}`;
+    const additionalFlags = String(deployState[envId]?.additionalFlags ?? "").trim();
+    if (env.flavor === "dev" && additionalFlags) {
+      append(`Applying additional flutter flags: ${additionalFlags}`);
+      flutterBuildCmd += ` ${additionalFlags}`;
+    }
+
+    append(`Running ${flutterBuildCmd}`);
     await new Promise((resolve, reject) => {
-      const child = exec(
-        `dart run build_runner build --delete-conflicting-outputs`,
-        { cwd: env.repoPath }
-      );
-
-      const pipe = (/** @type {unknown} */ data) =>
-        String(data)
-          .trim()
-          .split("\n")
-          .forEach((l) => l && append(`  ${l}`));
-
-      child.stdout?.on("data", pipe);
-      child.stderr?.on("data", pipe);
-      child.on("close", (code) =>
-        code === 0
-          ? resolve(undefined)
-          : reject(new Error(`build_runner exited with code ${code}`))
-      );
-    });
-
-    append(`Running flutter build web --dart-define=FLAVOR=${env.flavor}`);
-    await new Promise((resolve, reject) => {
-      const child = exec(
-        `flutter build web --dart-define=FLAVOR=${env.flavor}`,
-        { cwd: env.repoPath }
-      );
+      const child = exec(flutterBuildCmd, { cwd: env.repoPath });
 
       const pipe = (/** @type {unknown} */ data) =>
         String(data)

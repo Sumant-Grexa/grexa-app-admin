@@ -4,6 +4,7 @@ import { renderEnvList, populateSelect, getBranchValue, updateHeaderDot, initDro
 import { initLog, openLog, startLogPolling } from "./log.js";
 import { initAddEnvModal, initRemoveEnvModal } from "./envManager.js";
 import { initEnvVarsModal } from "./envVarsModal.js";
+import { initSyncDevEnvModal } from "./syncEnvVarsModal.js";
 
 /* ── State ─────────────────────────────────────────────────────────────────── */
 let statusData = {};
@@ -50,12 +51,16 @@ async function fetchBranches(envId) {
 }
 
 /* ── Deploy ────────────────────────────────────────────────────────────────── */
-async function deployBranch(envId, branch) {
+async function deployBranch(envId, branch, runBuildRunner = false, additionalFlags = "", flavor = "dev") {
   const label = statusData[envId]?.label || envId;
-  if (!confirm(`Deploy "${branch}" to ${label}?\n\nThis will run flutter build and rsync to the serve VM.`)) return;
+  const buildRunnerNote = runBuildRunner
+    ? "\n\nWill run: build_runner clean → build_runner build → flutter build"
+    : "\n\nWill run: flutter build (no build_runner)";
+  const extraFlagsNote = additionalFlags ? `\nAdditional flags: ${additionalFlags}` : "";
+  if (!confirm(`Deploy "${branch}" to ${label} as ${flavor.toUpperCase()}?${flavor === "prod" ? "\n\nPROD flavor built from the prod repo." : ""}${buildRunnerNote}${extraFlagsNote}\n\nThis will rsync to the server VM.`)) return;
 
   try {
-    await api("POST", "/api/deploy", { envId, branch });
+    await api("POST", "/api/deploy", { envId, branch, runBuildRunner, additionalFlags, flavor });
     await loadStatus();
     setTimeout(() => {
       openLog(envId, label);
@@ -73,6 +78,7 @@ initDropdowns();
 initAddEnvModal(loadStatus);
 const removeEnvModal = initRemoveEnvModal(loadStatus);
 const envVarsModal   = initEnvVarsModal();
+initSyncDevEnvModal(() => statusData, loadStatus);
 
 document.getElementById("refresh-btn").addEventListener("click", loadStatus);
 
