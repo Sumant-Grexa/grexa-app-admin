@@ -36,9 +36,10 @@ export const beaconSource = {
   id: "beacon",
   label: "Beacon",
 
-  getConfig(env = process.env) {
+  getConfig(env = process.env, flavor = "prod") {
     const baseUrl = env.BEACON_API_BASE_URL?.trim() || null;
     return {
+      flavor,
       apiCallEnabled: BEACON_API_CALL_ENABLED_IN_CODE,
       baseUrl,
       accountId: env.BEACON_ACCOUNT_ID || parseAccountIdFromBaseUrl(baseUrl),
@@ -49,6 +50,10 @@ export const beaconSource = {
   },
 
   status(config) {
+    // Beacon has no dev server; never publish dev docs to it.
+    if (config.flavor === "dev") {
+      return { available: false, callsApi: true, note: "prod only" };
+    }
     if (!config.apiCallEnabled) {
       return { available: true, callsApi: false, note: "API off in code (CDN only)" };
     }

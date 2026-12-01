@@ -1,6 +1,7 @@
 /**
  * Business Growth Agent (BGA) RAG source.
  * Password-login to get a JWT, then POST one rag-document per CDN file.
+ * Flavor picks the server: prod → BGA_*, dev → BGA_DEV_* (no fallback, so dev never hits prod).
  */
 
 import { docCodeForRelativePath } from "../docEntries.js";
@@ -34,18 +35,22 @@ export const bgaSource = {
   id: "bga",
   label: "Business Growth Agent",
 
-  getConfig(env = process.env) {
+  getConfig(env = process.env, flavor = "prod") {
+    const prefix = flavor === "dev" ? "BGA_DEV_" : "BGA_";
+    const rawBaseUrl = env[`${prefix}API_BASE_URL`]?.trim() || (flavor === "dev" ? "" : DEFAULT_BASE_URL);
     return {
-      baseUrl: (env.BGA_API_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, ""),
-      email: env.BGA_ADMIN_EMAIL || null,
-      password: env.BGA_ADMIN_PASSWORD || null,
+      envPrefix: prefix,
+      baseUrl: rawBaseUrl ? rawBaseUrl.replace(/\/+$/, "") : null,
+      email: env[`${prefix}ADMIN_EMAIL`] || null,
+      password: env[`${prefix}ADMIN_PASSWORD`] || null,
     };
   },
 
   status(config) {
     const missing = [];
-    if (!config.email) missing.push("BGA_ADMIN_EMAIL");
-    if (!config.password) missing.push("BGA_ADMIN_PASSWORD");
+    if (!config.baseUrl) missing.push(`${config.envPrefix}API_BASE_URL`);
+    if (!config.email) missing.push(`${config.envPrefix}ADMIN_EMAIL`);
+    if (!config.password) missing.push(`${config.envPrefix}ADMIN_PASSWORD`);
     return missing.length
       ? { available: false, callsApi: true, note: `missing ${missing.join(", ")}` }
       : { available: true, callsApi: true, note: null };

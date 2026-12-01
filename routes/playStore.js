@@ -5,6 +5,7 @@ import {
   getReleaseStatus,
   getReleaseLog,
   getRagSources,
+  getRagBranches,
   testRagDocsSync,
   triggerRagDocsSync,
 } from "../controllers/playStoreController.js";
@@ -15,6 +16,7 @@ router.post("/play-store/release", requireAuth, startRelease);
 router.get("/play-store/status", requireAuth, getReleaseStatus);
 router.get("/play-store/log", requireAuth, getReleaseLog);
 router.get("/play-store/rag-sources", requireAuth, getRagSources);
+router.get("/play-store/rag-branches", requireAuth, getRagBranches);
 router.post("/play-store/test-rag-docs-sync", requireAuth, testRagDocsSync);
 router.post("/play-store/rag-docs-sync", requireAuth, triggerRagDocsSync);
 

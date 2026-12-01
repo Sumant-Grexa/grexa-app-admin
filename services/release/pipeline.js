@@ -1,5 +1,5 @@
 import { getReleaseConfig } from "../../config/releaseConfig.js";
-import { buildRagDocsChatMessage, summarizeSourceResults, syncAppRagDocs } from "./ragDocs/ragDocsSync.js";
+import { buildRagDocsChatMessage, summarizeSourceResults, syncAppRagDocsFromBranch } from "./ragDocs/ragDocsSync.js";
 import { deployWebProd } from "./webDeploy.js";
 
 // ─── Release State ─────────────────────────────────────────────────────────────
@@ -423,7 +423,8 @@ export async function runReleasePipeline(options) {
     let ragSyncResult = { skipped: true, uploaded: 0, documents: [], sources: {} };
     if (syncRagDocs) {
       append(`Syncing app RAG docs (sources: ${ragSources.length ? ragSources.join(", ") : "none, CDN only"})...`);
-      ragSyncResult = await syncAppRagDocs(ragDocs, version, ragSources, append);
+      // App releases ship from master, so they always sync the prod flavor.
+      ragSyncResult = await syncAppRagDocsFromBranch({ ...ragDocs, flavor: "prod" }, version, ragSources, append);
       if (!ragSyncResult.skipped) {
         const summary = summarizeSourceResults(ragSyncResult.sources);
         append(`App RAG docs sync complete: uploaded=${ragSyncResult.uploaded}${summary ? ` · ${summary}` : ""}`);

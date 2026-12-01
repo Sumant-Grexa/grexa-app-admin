@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-export const BUCKET_PREFIX = "support-agent-rag";
 const EXCLUDED_ROOT_FILES = new Set(["readme.md"]);
 
 /** Folder name under plans/ → plan value sent to sources. Unknown folders fall back to the folder name. */
@@ -40,8 +39,8 @@ function normalizeRelativeMarkdownPath(relativePath) {
 }
 
 /** CDN key always mirrors the on-disk relative path (real file name), never the parsed title. */
-export function buildBucketKey(appVersion, relativePath) {
-  return `${BUCKET_PREFIX}/${sanitizeVersionPathSegment(appVersion)}/${normalizeRelativeMarkdownPath(relativePath)}`;
+export function buildBucketKey(bucketPrefix, appVersion, relativePath) {
+  return `${bucketPrefix}/${sanitizeVersionPathSegment(appVersion)}/${normalizeRelativeMarkdownPath(relativePath)}`;
 }
 
 function encodePathForUrl(key) {

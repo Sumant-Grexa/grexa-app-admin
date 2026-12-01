@@ -17,8 +17,12 @@ export async function triggerRagDocsSync(payload) {
   return api("POST", "/api/play-store/rag-docs-sync", payload);
 }
 
-export async function getRagSources() {
-  return api("GET", "/api/play-store/rag-sources");
+export async function getRagSources(flavor = "prod") {
+  return api("GET", `/api/play-store/rag-sources?flavor=${encodeURIComponent(flavor)}`);
+}
+
+export async function getRagBranches() {
+  return api("GET", "/api/play-store/rag-branches");
 }
 
 export async function getReleaseStatus() {

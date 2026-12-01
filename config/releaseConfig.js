@@ -1,5 +1,3 @@
-const SUPPORT_AGENT_RAG_RELATIVE_PATH = "docs/support-agent-rag";
-
 function loadConfig() {
   const githubToken = process.env.GITHUB_TOKEN;
   const githubRepo = process.env.GITHUB_REPO;
@@ -13,12 +11,11 @@ function loadConfig() {
   if (!githubToken) throw new Error("Missing env var: GITHUB_TOKEN");
   if (!githubRepo) throw new Error("Missing env var: GITHUB_REPO");
 
-  // Shared RAG docs settings (docs dir + CDN). Per-source settings live in services/release/ragDocs/sources/*.
+  // Shared RAG docs settings (repo + CDN). Docs are read from git (docs/support-agent-rag on the chosen
+  // branch), never from the working copy. Per-source settings live in services/release/ragDocs/sources/*.
   // Missing values are reported when a sync actually runs, so a partial setup never blocks app releases.
   const ragDocs = Object.freeze({
-    localDocsDir: flutterAppRepoPath
-      ? `${flutterAppRepoPath.replace(/\/+$/, "")}/${SUPPORT_AGENT_RAG_RELATIVE_PATH}`
-      : null,
+    repoPath: flutterAppRepoPath ? flutterAppRepoPath.replace(/\/+$/, "") : null,
     r2: Object.freeze({
       bucketName: process.env.R2_BUCKET_NAME || null,
       endpoint: process.env.R2_S3_ENDPOINT || null,

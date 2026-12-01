@@ -1,7 +1,6 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import fs from "node:fs/promises";
 import {
-  BUCKET_PREFIX,
   buildBucketKey,
   buildPublicFileUrl,
   collectDocEntries,
@@ -9,6 +8,8 @@ import {
   sanitizeVersionPathSegment,
 } from "./docEntries.js";
 import { RAG_SOURCES, getRagSource } from "./sources/index.js";
+import { getRagFlavor, resolveRagBranch } from "./flavors.js";
+import { exportDocsFromBranch } from "./gitDocs.js";
 
 const BATCH_SIZE = 10;
 const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
@@ -23,8 +24,8 @@ function errorMessage(error) {
   return error?.message || String(error);
 }
 
-function resolveSourceConfig(source, overrides) {
-  const base = source.getConfig();
+function resolveSourceConfig(source, overrides, flavor) {
+  const base = source.getConfig(process.env, flavor);
   const override = overrides?.[source.id];
   return override ? { ...base, ...override } : base;
 }
@@ -35,11 +36,12 @@ function defaultSelectedIds() {
   return new Set(raw.split(",").map((id) => id.trim()).filter(Boolean));
 }
 
-/** Source list for the UI: [{ id, label, available, defaultSelected, note }]. */
-export function listRagSources() {
+/** Source list for the UI (per flavor): [{ id, label, available, defaultSelected, note }]. */
+export function listRagSources(flavor = "prod") {
+  const flavorId = getRagFlavor(flavor).id;
   const defaults = defaultSelectedIds();
   return RAG_SOURCES.map((source) => {
-    const { available, note } = source.status(source.getConfig());
+    const { available, note } = source.status(source.getConfig(process.env, flavorId));
     return {
       id: source.id,
       label: source.label,
@@ -77,12 +79,12 @@ function createS3Client(r2) {
   });
 }
 
-async function uploadToCdn(s3Client, r2, entries, appVersion, append) {
+async function uploadToCdn(s3Client, r2, entries, appVersion, bucketPrefix, append) {
   const documents = [];
   for (const batch of chunkBy(entries, BATCH_SIZE)) {
     const uploaded = await Promise.all(
       batch.map(async (entry) => {
-        const bucketKey = buildBucketKey(appVersion, entry.relativePath);
+        const bucketKey = buildBucketKey(bucketPrefix, appVersion, entry.relativePath);
         await s3Client.send(
           new PutObjectCommand({
             Bucket: r2.bucketName,
@@ -139,7 +141,8 @@ async function runSource(source, config, documents, appVersion, append) {
  * Upload support-agent-rag docs to the CDN once, then publish them to each selected source.
  * Sources are isolated: one failing does not stop the others.
  *
- * @param {object} ragConfig  { localDocsDir, r2: {bucketName, endpoint, accessKeyId, secretAccessKey, sessionToken, publicBaseUrl} }
+ * @param {object} ragConfig  { localDocsDir, flavor?: "dev"|"prod" (default prod), branch?: label only,
+ *                             r2: {bucketName, endpoint, accessKeyId, secretAccessKey, sessionToken, publicBaseUrl} }
  * @param {string} appVersion
  * @param {string[]} sourceIds  ids from the registry; empty → CDN upload only
  * @param {(line: string) => void} append
@@ -147,7 +150,7 @@ async function runSource(source, config, documents, appVersion, append) {
  */
 export async function syncAppRagDocs(ragConfig, appVersion, sourceIds, append, sourceConfigOverrides) {
   const missing = missingR2Config(ragConfig?.r2);
-  if (!ragConfig?.localDocsDir) missing.unshift("FLUTTER_APP_REPO_PATH");
+  if (!ragConfig?.localDocsDir) missing.unshift("localDocsDir");
   if (missing.length) {
     throw new Error(`RAG docs sync config is incomplete. Missing: ${missing.join(", ")}`);
   }
@@ -157,6 +160,8 @@ export async function syncAppRagDocs(ragConfig, appVersion, sourceIds, append, s
     throw new Error(`RAG docs directory does not exist: ${ragConfig.localDocsDir}`);
   }
 
+  const flavor = getRagFlavor(ragConfig.flavor);
+  const branch = ragConfig.branch || null;
   const unknown = (sourceIds || []).filter((id) => !getRagSource(id));
   if (unknown.length) {
     throw new Error(`Unknown RAG source(s): ${unknown.join(", ")}`);
@@ -165,7 +170,7 @@ export async function syncAppRagDocs(ragConfig, appVersion, sourceIds, append, s
   const entries = await collectDocEntries(ragConfig.localDocsDir);
   if (!entries.length) {
     append(`RAG docs sync skipped: no markdown files found in ${ragConfig.localDocsDir}`);
-    return { skipped: true, uploaded: 0, documents: [], sources: {}, duplicateCodes: [] };
+    return { skipped: true, flavor: flavor.id, branch, uploaded: 0, documents: [], sources: {}, duplicateCodes: [] };
   }
 
   const duplicateCodes = findDuplicateDocCodes(entries);
@@ -175,8 +180,15 @@ export async function syncAppRagDocs(ragConfig, appVersion, sourceIds, append, s
   }
 
   const version = sanitizeVersionPathSegment(appVersion);
-  append(`Uploading ${entries.length} doc(s) to CDN at ${BUCKET_PREFIX}/${version}/<relative-path>.md`);
-  const documents = await uploadToCdn(createS3Client(ragConfig.r2), ragConfig.r2, entries, appVersion, append);
+  append(`Uploading ${entries.length} ${flavor.id} doc(s) to CDN at ${flavor.bucketPrefix}/${version}/<relative-path>.md`);
+  const documents = await uploadToCdn(
+    createS3Client(ragConfig.r2),
+    ragConfig.r2,
+    entries,
+    appVersion,
+    flavor.bucketPrefix,
+    append
+  );
 
   const sources = {};
   if (!sourceIds?.length) {
@@ -186,14 +198,38 @@ export async function syncAppRagDocs(ragConfig, appVersion, sourceIds, append, s
     const source = getRagSource(id);
     sources[id] = await runSource(
       source,
-      resolveSourceConfig(source, sourceConfigOverrides),
+      resolveSourceConfig(source, sourceConfigOverrides, flavor.id),
       documents,
       String(appVersion),
       append
     );
   }
 
-  return { skipped: false, uploaded: documents.length, documents, sources, duplicateCodes };
+  return { skipped: false, flavor: flavor.id, branch, uploaded: documents.length, documents, sources, duplicateCodes };
+}
+
+/**
+ * Flavor-aware sync straight from git: prod reads master, dev reads the given branch.
+ * The repo checkout is never switched; docs are exported from origin/<branch> into a temp dir.
+ *
+ * @param {object} options  { repoPath, r2, flavor: "dev"|"prod", branch? (dev only) }
+ */
+export async function syncAppRagDocsFromBranch({ repoPath, r2, flavor, branch }, appVersion, sourceIds, append) {
+  const flavorId = getRagFlavor(flavor).id;
+  const resolvedBranch = resolveRagBranch(flavorId, branch);
+  append(`RAG docs flavor: ${flavorId} · branch: ${resolvedBranch}`);
+
+  const exported = await exportDocsFromBranch(repoPath, resolvedBranch, append);
+  try {
+    return await syncAppRagDocs(
+      { localDocsDir: exported.docsDir, r2, flavor: flavorId, branch: resolvedBranch },
+      appVersion,
+      sourceIds,
+      append
+    );
+  } finally {
+    await exported.cleanup().catch(() => {});
+  }
 }
 
 /** One-line per-source summary, e.g. "Beacon: skipped (API off in code (CDN only)) · Business Growth Agent: 31 created". */
@@ -211,7 +247,7 @@ export function buildRagDocsChatMessage({ version, result }) {
   const summary = summarizeSourceResults(result.sources);
   return {
     text: [
-      `App RAG docs synced for v${version}`,
+      `App RAG docs synced for v${version}${result.flavor ? ` [${result.flavor}${result.branch ? ` · ${result.branch}` : ""}]` : ""}`,
       ...(summary ? [summary] : []),
       ...(result.duplicateCodes?.length
         ? [
