@@ -206,6 +206,11 @@ function startPolling(version) {
     const finalData = data || (await getReleaseLog().catch(() => null));
     setStatusBadge(finalData?.status || "error");
     setButtonRunning(false);
+    // The docs sync runs as its own job after the release: follow it in its own log tab.
+    if (finalData?.ragSyncStarted) {
+      await openRagSyncLog(version ? `RAG Docs v${version} (prod · master)` : "RAG Docs Sync").catch(() => {});
+      startRagSyncLogPolling();
+    }
   });
 }
 

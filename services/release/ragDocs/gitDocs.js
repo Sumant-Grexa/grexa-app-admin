@@ -35,13 +35,18 @@ function archiveInto(repoPath, ref, refLabel, folder, targetDir) {
     tar.stderr.on("data", (chunk) => (tarErr += chunk));
     git.stdout.pipe(tar.stdin);
 
-    let gitCode = null;
     git.on("error", reject);
     tar.on("error", reject);
-    git.on("close", (code) => (gitCode = code));
-    tar.on("close", (tarCode) => {
+    // Wait for BOTH processes: tar can close before git's "close" fires.
+    const gitDone = new Promise((res) => git.on("close", (code, signal) => res({ code, signal })));
+    const tarDone = new Promise((res) => tar.on("close", (code) => res(code)));
+    Promise.all([gitDone, tarDone]).then(([{ code: gitCode, signal: gitSignal }, tarCode]) => {
+      // If tar died, git gets SIGPIPE: report tar's error, which is the real cause.
+      if (tarCode !== 0 && gitSignal) {
+        return reject(new Error(`tar failed: ${tarErr.trim() || `exit ${tarCode}`} (git archive killed by ${gitSignal})`));
+      }
       if (gitCode !== 0) {
-        const detail = gitErr.trim() || `exit ${gitCode}`;
+        const detail = gitErr.trim() || (gitSignal ? `killed by ${gitSignal}` : `exit ${gitCode}`);
         return reject(
           new Error(
             /did not match any files/i.test(detail)

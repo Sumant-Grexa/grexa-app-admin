@@ -1,11 +1,12 @@
 import { releaseState, runReleasePipeline } from "../services/release/pipeline.js";
+import { buildRagDocsChatMessage, listRagSources, syncAppRagDocs } from "../services/release/ragDocs/ragDocsSync.js";
 import {
-  buildRagDocsChatMessage,
-  listRagSources,
-  summarizeSourceResults,
-  syncAppRagDocs,
-  syncAppRagDocsFromBranch,
-} from "../services/release/ragDocs/ragDocsSync.js";
+  isRagSyncRunning,
+  postGoogleChatMessage,
+  ragSyncState,
+  startRagSyncJob,
+  syncResponse,
+} from "../services/release/ragDocs/ragSyncJob.js";
 import { getRagFlavor, resolveRagBranch } from "../services/release/ragDocs/flavors.js";
 import { getBranches } from "../services/deployService.js";
 import { getReleaseConfig } from "../config/releaseConfig.js";
@@ -66,52 +67,11 @@ function getReleaseStatus(_req, res) {
 }
 
 function getReleaseLog(_req, res) {
-  res.json({ log: releaseState.log, status: releaseState.status });
+  res.json({ log: releaseState.log, status: releaseState.status, ragSyncStarted: releaseState.ragSyncStarted });
 }
 
 function isStringArray(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-/** Manual RAG docs sync runs in the background; the UI polls this state for the log drawer. */
-const ragSyncState = {
-  status: "idle", // idle | running | success | error
-  log: [],
-  startedAt: null,
-  finishedAt: null,
-  meta: null, // { version, flavor, branch, sources }
-  result: null,
-  error: null,
-};
-
-function appendRagSyncLog(line) {
-  ragSyncState.log.push(line);
-  console.log(`[rag-sync] ${line}`);
-}
-
-async function postGoogleChatMessage(webhookUrl, payload) {
-  const response = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json; charset=UTF-8" },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Google Chat webhook failed (${response.status}): ${text || response.statusText}`);
-  }
-}
-
-function syncResponse(version, result, log) {
-  return {
-    ok: true,
-    version,
-    skipped: result.skipped,
-    uploaded: result.uploaded,
-    sources: result.sources,
-    documents: result.documents,
-    log,
-  };
 }
 
 function getRagSources(req, res) {
@@ -184,7 +144,7 @@ async function triggerRagDocsSync(req, res) {
   if (releaseState.status === "running") {
     return res.status(409).json({ error: "A release is currently running. Try the RAG docs sync after it finishes." });
   }
-  if (ragSyncState.status === "running") {
+  if (isRagSyncRunning()) {
     return res.status(409).json({ error: "A RAG docs sync is already running." });
   }
 
@@ -204,54 +164,8 @@ async function triggerRagDocsSync(req, res) {
     return res.status(400).json({ error: error.message });
   }
 
-  Object.assign(ragSyncState, {
-    status: "running",
-    log: [],
-    startedAt: new Date().toISOString(),
-    finishedAt: null,
-    meta: { version: normalizedVersion, flavor: flavorId, branch: resolvedBranch, sources },
-    result: null,
-    error: null,
-  });
-
-  runManualRagSync(normalizedVersion, flavorId, resolvedBranch, sources);
-  return res.status(202).json({ ok: true, message: "RAG docs sync started", meta: ragSyncState.meta });
-}
-
-async function runManualRagSync(version, flavorId, branch, sources) {
-  const append = appendRagSyncLog;
-  try {
-    append(
-      `Manual app RAG docs sync for v${version} [${flavorId} · ${branch}] (sources: ${sources.length ? sources.join(", ") : "none, CDN only"})`
-    );
-    const { ragDocs, googleChatRagDocsWebhookUrl } = getReleaseConfig();
-    const result = await syncAppRagDocsFromBranch({ ...ragDocs, flavor: flavorId, branch }, version, sources, append);
-
-    // Only prod syncs are announced; dev syncs stay quiet.
-    if (flavorId !== "prod") {
-      append("Dev flavor: not posting to Google Chat.");
-    } else if (googleChatRagDocsWebhookUrl && result.documents?.length) {
-      await postGoogleChatMessage(googleChatRagDocsWebhookUrl, buildRagDocsChatMessage({ version, result }));
-      append("Posted app RAG docs links to Google Chat.");
-    }
-
-    ragSyncState.result = syncResponse(version, result, undefined);
-    const summary = summarizeSourceResults(result.sources);
-    const failed = Object.values(result.sources || {}).some((s) => s.status === "failed");
-    ragSyncState.status = failed ? "error" : "success";
-    if (failed) ragSyncState.error = summary;
-    append(
-      result.skipped
-        ? "RAG docs sync skipped: no markdown docs found."
-        : `${failed ? "✗" : "✓"} RAG docs sync finished: ${result.uploaded} uploaded to CDN${summary ? ` · ${summary}` : ""}`
-    );
-  } catch (error) {
-    ragSyncState.error = error.message || String(error);
-    ragSyncState.status = "error";
-    append(`✗ RAG docs sync failed: ${ragSyncState.error}`);
-  } finally {
-    ragSyncState.finishedAt = new Date().toISOString();
-  }
+  const meta = startRagSyncJob({ version: normalizedVersion, flavor: flavorId, branch: resolvedBranch, sources });
+  return res.status(202).json({ ok: true, message: "RAG docs sync started", meta });
 }
 
 function getRagSyncStatus(_req, res) {

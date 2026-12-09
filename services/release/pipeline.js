@@ -1,5 +1,6 @@
 import { getReleaseConfig } from "../../config/releaseConfig.js";
-import { buildRagDocsChatMessage, summarizeSourceResults, syncAppRagDocsFromBranch } from "./ragDocs/ragDocsSync.js";
+import { PROD_BRANCH } from "./ragDocs/flavors.js";
+import { startRagSyncJob } from "./ragDocs/ragSyncJob.js";
 import { deployWebProd } from "./webDeploy.js";
 
 // ─── Release State ─────────────────────────────────────────────────────────────
@@ -13,6 +14,7 @@ export const releaseState = {
   web: { deployed: false },
   tagName: null,
   releaseUrl: null,
+  ragSyncStarted: false, // docs sync runs as its own job after a successful release
 };
 const RELEASE_BRANCH = "master";
 
@@ -257,14 +259,7 @@ function extractNotePoints(notes) {
 
 // ─── Facade ────────────────────────────────────────────────────────────────────
 export async function runReleasePipeline(options) {
-  const {
-    githubToken,
-    githubRepo,
-    googleChatWebhookUrl,
-    googleChatReleaseNotifyEnabled,
-    googleChatRagDocsWebhookUrl,
-    ragDocs,
-  } = getReleaseConfig();
+  const { githubToken, githubRepo, googleChatWebhookUrl, googleChatReleaseNotifyEnabled } = getReleaseConfig();
   const log = [];
   const append = (line) => {
     log.push(line);
@@ -281,6 +276,7 @@ export async function runReleasePipeline(options) {
     web: { deployed: false },
     tagName: null,
     releaseUrl: null,
+    ragSyncStarted: false,
   });
 
   try {
@@ -420,20 +416,6 @@ export async function runReleasePipeline(options) {
       append
     );
 
-    let ragSyncResult = { skipped: true, uploaded: 0, documents: [], sources: {} };
-    if (syncRagDocs) {
-      append(`Syncing app RAG docs (sources: ${ragSources.length ? ragSources.join(", ") : "none, CDN only"})...`);
-      // App releases ship from master, so they always sync the prod flavor.
-      ragSyncResult = await syncAppRagDocsFromBranch({ ...ragDocs, flavor: "prod" }, version, ragSources, append);
-      if (!ragSyncResult.skipped) {
-        const summary = summarizeSourceResults(ragSyncResult.sources);
-        append(`App RAG docs sync complete: uploaded=${ragSyncResult.uploaded}${summary ? ` · ${summary}` : ""}`);
-      }
-    } else {
-      append("Skipping app RAG docs sync and CDN upload: disabled in release form.");
-    }
-
-    const googleChatPosts = [];
     if (googleChatReleaseNotifyEnabled) {
       if (!googleChatWebhookUrl) {
         throw new Error("Missing env var: GOOGLE_CHAT_WEBHOOK_URL");
@@ -448,32 +430,28 @@ export async function runReleasePipeline(options) {
         userFraction,
         iosReleaseType,
       });
-      googleChatPosts.push(
-        postGoogleChatRelease(googleChatWebhookUrl, chatPayload).then(() => {
-          append("Posted release notes to Google Chat.");
-        })
-      );
+      await postGoogleChatRelease(googleChatWebhookUrl, chatPayload);
+      append("Posted release notes to Google Chat.");
     } else {
       append("Skipping release notes Google Chat notification: GOOGLE_CHAT_RELEASE_NOTIFY_ENABLED=false.");
     }
 
-    if (googleChatRagDocsWebhookUrl && ragSyncResult.documents?.length) {
-      const ragDocsPayload = buildRagDocsChatMessage({ version, result: ragSyncResult });
-      googleChatPosts.push(
-        postGoogleChatRelease(googleChatRagDocsWebhookUrl, ragDocsPayload).then(() => {
-          append("Posted app RAG docs links to Google Chat.");
-        })
-      );
-    } else if (!syncRagDocs) {
-      append("Skipping app RAG docs Google Chat notification: disabled in release form.");
-    } else if (!googleChatRagDocsWebhookUrl) {
-      append("Skipping app RAG docs Google Chat notification: GOOGLE_CHAT_RAG_DOCS_WEBHOOK_URL is not configured.");
+    append("✓ Release complete.");
+
+    // Docs sync is a separate job: its failures never affect the release.
+    if (syncRagDocs) {
+      try {
+        startRagSyncJob({ version, flavor: "prod", branch: PROD_BRANCH, sources: ragSources, trigger: "release" });
+        releaseState.ragSyncStarted = true;
+        append("Started app RAG docs sync as a separate job (see the RAG Docs log).");
+      } catch (err) {
+        append(`✗ Could not start app RAG docs sync: ${err.message}. Run it from "Sync App RAG Docs".`);
+      }
     } else {
-      append("Skipping app RAG docs Google Chat notification: no docs were uploaded.");
+      append("Skipping app RAG docs sync: disabled in release form.");
     }
 
-    await Promise.all(googleChatPosts);
-
+    // Last: the UI stops polling the release log once status leaves "running".
     Object.assign(releaseState, {
       status: "success",
       finishedAt: new Date().toISOString(),
