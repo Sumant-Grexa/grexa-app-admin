@@ -1,11 +1,20 @@
 import { releaseState, runReleasePipeline } from "../services/release/pipeline.js";
-import { syncSupportAgentRagDocsToBeacon } from "../services/release/beaconDocsSync.js";
-import { BEACON_API_CALL_ENABLED_IN_CODE, getReleaseConfig } from "../config/releaseConfig.js";
+import { buildRagDocsChatMessage, listRagSources, syncAppRagDocs } from "../services/release/ragDocs/ragDocsSync.js";
+import {
+  isRagSyncRunning,
+  postGoogleChatMessage,
+  ragSyncState,
+  startRagSyncJob,
+  syncResponse,
+} from "../services/release/ragDocs/ragSyncJob.js";
+import { getRagFlavor, resolveRagBranch } from "../services/release/ragDocs/flavors.js";
+import { getBranches } from "../services/deployService.js";
+import { getReleaseConfig } from "../config/releaseConfig.js";
 
 const RELEASE_PASSWORD = process.env.RELEASE_PASSWORD;
 
 function startRelease(req, res) {
-  const { releasePassword, version, releaseNotes, platforms, android, ios, syncBeaconDocs } = req.body;
+  const { releasePassword, version, releaseNotes, platforms, android, ios, syncRagDocs, ragSources } = req.body;
 
   if (!RELEASE_PASSWORD || releasePassword !== RELEASE_PASSWORD) {
     return res.status(401).json({ error: "Invalid release password" });
@@ -17,6 +26,10 @@ function startRelease(req, res) {
 
   if (!version) {
     return res.status(400).json({ error: "version is required" });
+  }
+
+  if (ragSources != null && !isStringArray(ragSources)) {
+    return res.status(400).json({ error: "ragSources must be an array of source ids" });
   }
 
   if (!Array.isArray(platforms) || platforms.length === 0) {
@@ -42,7 +55,8 @@ function startRelease(req, res) {
     track:          android?.track ?? "production",
     userFraction:   Number(android?.userFraction ?? 10) / 100,
     iosReleaseType: ios?.rolloutType ?? "full",
-    syncBeaconDocs: syncBeaconDocs !== false,
+    syncRagDocs:    syncRagDocs !== false,
+    ragSources:     ragSources ?? [],
   });
 
   res.json({ ok: true, message: `Release v${version} started` });
@@ -53,188 +67,118 @@ function getReleaseStatus(_req, res) {
 }
 
 function getReleaseLog(_req, res) {
-  res.json({ log: releaseState.log, status: releaseState.status });
+  res.json({ log: releaseState.log, status: releaseState.status, ragSyncStarted: releaseState.ragSyncStarted });
 }
 
-function appendBeaconSyncLog(localLog, line) {
-  const formatted = `[beacon-sync] ${line}`;
-  localLog.push(formatted);
-  if (!Array.isArray(releaseState.log)) releaseState.log = [];
-  releaseState.log.push(formatted);
-  console.log(`[release] ${formatted}`);
+function isStringArray(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-async function postGoogleChatMessage(webhookUrl, payload) {
-  const response = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json; charset=UTF-8" },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Google Chat webhook failed (${response.status}): ${text || response.statusText}`);
+function getRagSources(req, res) {
+  try {
+    res.json({ sources: listRagSources(req.query.flavor || "prod") });
+  } catch (error) {
+    res.status(400).json({ error: error.message || String(error) });
   }
 }
 
-function buildBeaconDocsChatMessage({ version, documents }) {
-  return {
-    text: [
-      `Beacon docs added for v${version}`,
-      "",
-      ...documents.map((doc) => `• ${doc.fileName}: ${doc.fileUrl}`),
-    ].join("\n"),
-  };
+/** Branches of the app repo (FLUTTER_APP_REPO_PATH), for the dev-flavor RAG docs sync. */
+async function getRagBranches(_req, res) {
+  const { ragDocs } = getReleaseConfig();
+  if (!ragDocs.repoPath) return res.status(500).json({ error: "Missing env var: FLUTTER_APP_REPO_PATH" });
+  try {
+    const { branches } = await getBranches(ragDocs.repoPath);
+    res.json({ branches });
+  } catch (error) {
+    res.status(500).json({ error: `Could not list branches: ${error.message || String(error)}` });
+  }
 }
 
-async function testBeaconDocsSync(req, res) {
+/**
+ * Sync with inline config (no server env needed for R2 / sources).
+ * Body: { releasePassword, version, localDocsDir, flavor?: "dev"|"prod", sources: ["beacon","bga"], sourceConfigs: { bga: {...} }, r2: {...}, notifyWebhookUrl? }
+ */
+async function testRagDocsSync(req, res) {
   const {
     releasePassword,
     version,
     localDocsDir,
+    flavor = "prod",
     notifyWebhookUrl,
-    beacon = {},
+    sources = [],
+    sourceConfigs = {},
     r2 = {},
   } = req.body || {};
 
   if (!RELEASE_PASSWORD || releasePassword !== RELEASE_PASSWORD) {
     return res.status(401).json({ error: "Invalid release password" });
   }
-
-  if (!version) {
-    return res.status(400).json({ error: "version is required" });
-  }
-
-  if (!localDocsDir) {
-    return res.status(400).json({ error: "localDocsDir is required" });
-  }
-
-  const requiredBeacon = BEACON_API_CALL_ENABLED_IN_CODE
-    ? [
-        ["baseUrl", beacon?.baseUrl],
-        ["accountId", beacon?.accountId],
-        ["assistantId", beacon?.assistantId],
-        ["adminEmail", beacon?.adminEmail],
-        ["adminPassword", beacon?.adminPassword],
-      ]
-    : [];
-  const missingBeacon = requiredBeacon
-    .filter(([, value]) => !value)
-    .map(([key]) => `beacon.${key}`);
-
-  const requiredR2 = [
-    ["bucketName", r2?.bucketName],
-    ["endpoint", r2?.endpoint],
-    ["accessKeyId", r2?.accessKeyId],
-    ["secretAccessKey", r2?.secretAccessKey],
-    ["publicBaseUrl", r2?.publicBaseUrl],
-  ];
-  const missingR2 = requiredR2.filter(([, value]) => !value).map(([key]) => `r2.${key}`);
-
-  const missing = [...missingBeacon, ...missingR2];
-  if (missing.length) {
-    return res.status(400).json({ error: `Missing required fields: ${missing.join(", ")}` });
-  }
+  if (!version) return res.status(400).json({ error: "version is required" });
+  if (!localDocsDir) return res.status(400).json({ error: "localDocsDir is required" });
+  if (!isStringArray(sources)) return res.status(400).json({ error: "sources must be an array of source ids" });
 
   const log = [];
   const append = (line) => {
     log.push(line);
-    console.log(`[beacon-test] ${line}`);
+    console.log(`[rag-test] ${line}`);
   };
 
   try {
-    const syncConfig = {
-      enabled: true,
-      apiCallEnabled: BEACON_API_CALL_ENABLED_IN_CODE,
-      baseUrl: beacon.baseUrl,
-      accountId: beacon.accountId,
-      assistantId: beacon.assistantId,
-      adminEmail: beacon.adminEmail,
-      adminPassword: beacon.adminPassword,
-      r2BucketName: r2.bucketName,
-      r2Endpoint: r2.endpoint,
-      r2AccessKeyId: r2.accessKeyId,
-      r2SecretAccessKey: r2.secretAccessKey,
-      r2SessionToken: r2.sessionToken || null,
-      r2PublicBaseUrl: r2.publicBaseUrl,
-      localDocsDir,
-    };
-
-    const result = await syncSupportAgentRagDocsToBeacon(syncConfig, version, append);
+    const ragConfig = { localDocsDir, flavor, r2: { sessionToken: null, ...r2 } };
+    const result = await syncAppRagDocs(ragConfig, version, sources, append, sourceConfigs);
 
     if (notifyWebhookUrl && result.documents?.length) {
-      const chatPayload = buildBeaconDocsChatMessage({ version, documents: result.documents });
-      await postGoogleChatMessage(notifyWebhookUrl, chatPayload);
-      append("Posted Beacon docs links to notifyWebhookUrl.");
+      await postGoogleChatMessage(notifyWebhookUrl, buildRagDocsChatMessage({ version, result }));
+      append("Posted app RAG docs links to notifyWebhookUrl.");
     }
 
-    return res.json({
-      ok: true,
-      version,
-      localDocsDir,
-      created: result.created,
-      uploaded: result.uploaded,
-      beaconApiSkipped: result.beaconApiSkipped,
-      skipped: result.skipped,
-      documents: result.documents,
-      log,
-    });
+    return res.json(syncResponse(version, result, log));
   } catch (error) {
-    return res.status(500).json({
-      ok: false,
-      error: error.message || String(error),
-      log,
-    });
+    return res.status(500).json({ ok: false, error: error.message || String(error), log });
   }
 }
 
-async function triggerBeaconDocsSync(req, res) {
-  const { version } = req.body || {};
+async function triggerRagDocsSync(req, res) {
+  const { version, sources = [], flavor = "prod", branch } = req.body || {};
 
   if (releaseState.status === "running") {
-    return res.status(409).json({ error: "A release is currently running. Try Beacon sync after it finishes." });
+    return res.status(409).json({ error: "A release is currently running. Try the RAG docs sync after it finishes." });
+  }
+  if (isRagSyncRunning()) {
+    return res.status(409).json({ error: "A RAG docs sync is already running." });
   }
 
   const normalizedVersion = String(version || "").trim().replace(/^v/i, "");
   if (!normalizedVersion) {
     return res.status(400).json({ error: "version is required" });
   }
-
-  const log = [];
-  const append = (line) => appendBeaconSyncLog(log, line);
-
-  try {
-    append(`Manual Beacon docs sync requested for v${normalizedVersion}`);
-    const { beacon, googleChatBeaconDocsWebhookUrl } = getReleaseConfig();
-    const result = await syncSupportAgentRagDocsToBeacon(beacon, normalizedVersion, append);
-
-    if (googleChatBeaconDocsWebhookUrl && result.documents?.length) {
-      const chatPayload = buildBeaconDocsChatMessage({
-        version: normalizedVersion,
-        documents: result.documents,
-      });
-      await postGoogleChatMessage(googleChatBeaconDocsWebhookUrl, chatPayload);
-      append("Posted Beacon docs links to Google Chat.");
-    }
-
-    return res.json({
-      ok: true,
-      version: normalizedVersion,
-      created: result.created,
-      uploaded: result.uploaded,
-      beaconApiSkipped: result.beaconApiSkipped,
-      skipped: result.skipped,
-      documents: result.documents,
-      log,
-    });
-  } catch (error) {
-    append(`Manual Beacon docs sync failed: ${error.message || String(error)}`);
-    return res.status(500).json({
-      ok: false,
-      error: error.message || String(error),
-      log,
-    });
+  if (!isStringArray(sources)) {
+    return res.status(400).json({ error: "sources must be an array of source ids" });
   }
+  let flavorId;
+  let resolvedBranch;
+  try {
+    flavorId = getRagFlavor(flavor).id;
+    resolvedBranch = resolveRagBranch(flavorId, branch);
+  } catch (error) {
+    return res.status(400).json({ error: error.message });
+  }
+
+  const meta = startRagSyncJob({ version: normalizedVersion, flavor: flavorId, branch: resolvedBranch, sources });
+  return res.status(202).json({ ok: true, message: "RAG docs sync started", meta });
 }
 
-export { startRelease, getReleaseStatus, getReleaseLog, testBeaconDocsSync, triggerBeaconDocsSync };
+function getRagSyncStatus(_req, res) {
+  res.json(ragSyncState);
+}
+
+export {
+  startRelease,
+  getReleaseStatus,
+  getReleaseLog,
+  getRagSources,
+  getRagBranches,
+  testRagDocsSync,
+  triggerRagDocsSync,
+  getRagSyncStatus,
+};

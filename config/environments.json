@@ -106,5 +106,18 @@
       "user": "sumant",
       "path": "/var/www/preprod-app/budweiser-web"
     }
+  },
+  "mintyjamun": {
+    "id": "mintyjamun",
+    "label": "mintyjamun",
+    "subdomain": "mintyjamun",
+    "repoPath": "/home/ubuntu/grexa-app/mintyjamun-web",
+    "buildOutput": "/home/ubuntu/grexa-app/mintyjamun-web/build/web",
+    "flavor": "dev",
+    "remote": {
+      "host": "34.47.166.243",
+      "user": "sumant",
+      "path": "/var/www/preprod-app/mintyjamun-web"
+    }
   }
 }
