@@ -181,6 +181,35 @@ header {
   background: #f0fdf4;
 }
 
+a.btn-ghost { text-decoration: none; display: inline-flex; align-items: center; }
+.btn-translations {
+  border-color: #ddd6fe;
+  color: #5b21b6;
+}
+.btn-translations:hover {
+  border-color: #c4b5fd;
+  color: #4c1d95;
+  background: #f5f3ff;
+}
+
+/* Back-to-home link shown top-left on every screen other than home */
+.header-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.header-back:hover { border-color: var(--border2); color: var(--text); background: var(--bg3); }
+.header-back svg { width: 14px; height: 14px; }
+
 .status-dot {
   width: 7px; height: 7px;
   border-radius: 50%;

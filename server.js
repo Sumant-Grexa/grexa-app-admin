@@ -13,7 +13,7 @@ const PORT = process.env.PORT || 3456;
 app.set("trust proxy", 1);
 
 // Middleware
-app.use(express.json());
+app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(
   session({
@@ -29,6 +29,9 @@ app.use("/api", apiRouter);
 
 // Static UI
 app.use(express.static(join(__dirname, "public")));
+app.get("/translations", (_req, res) =>
+  res.sendFile(join(__dirname, "public", "translations.html"))
+);
 app.get("*", (_req, res) =>
   res.sendFile(join(__dirname, "public", "index.html"))
 );
