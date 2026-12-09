@@ -43,6 +43,7 @@
         <button id="refresh-btn" class="btn-ghost">Refresh</button>
         <button id="add-env-btn" class="btn-ghost">+ Add Env</button>
         <button id="rag-doc-sync-open-btn" class="btn-ghost">Sync App RAG Docs</button>
+        <a href="/translations" class="btn-ghost btn-translations">Translations</a>
         <button id="release-app-btn" class="btn-release-header">&#9652; Release App</button>
         <button id="logout-btn" class="btn-ghost muted">Logout</button>
       </div>
@@ -137,7 +138,8 @@
           placeholder="KEY=value&#10;ANOTHER_KEY=another_value" spellcheck="false"></textarea>
         <p class="field-hint">Changes are written to disk then
           <code>dart run build_runner clean</code> and
-          <code>dart run build_runner build --delete-conflicting-outputs</code> are run.</p>
+          <code>dart run build_runner build --delete-conflicting-outputs</code> are run.
+        </p>
         <p id="env-vars-error" class="error-msg hidden"></p>
       </div>
       <div id="env-vars-log-wrap" class="env-vars-log-wrap hidden">
@@ -162,9 +164,9 @@
         <div class="modal-body">
           <div class="field-group">
             <label class="field-label" for="rag-sync-version">Version</label>
-            <input type="text" id="rag-sync-version" class="field-input" placeholder="e.g. 2.36.1"
-              autocomplete="off" />
-            <span class="field-hint">Uploads docs for this app version to the CDN, then publishes them to the selected sources.</span>
+            <input type="text" id="rag-sync-version" class="field-input" placeholder="e.g. 2.36.1" autocomplete="off" />
+            <span class="field-hint">Uploads docs for this app version to the CDN, then publishes them to the selected
+              sources.</span>
           </div>
           <div class="field-group">
             <span class="field-label">Flavor</span>
@@ -180,7 +182,8 @@
           <div class="field-group">
             <span class="field-label">Branch</span>
             <div id="rag-sync-branch-slot"></div>
-            <span class="field-hint" id="rag-sync-branch-hint">Prod always uses master. Docs are read from docs/support-agent-rag on this branch.</span>
+            <span class="field-hint" id="rag-sync-branch-hint">Prod always uses master. Docs are read from
+              docs/support-agent-rag on this branch.</span>
           </div>
           <div class="field-group">
             <span class="field-label">Publish to</span>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Translations · Grexa Deployer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="translations.css" />
+</head>
+
+<body class="tr-body">
+  <header>
+    <div class="header-left">
+      <a href="/" class="header-back" title="Back to home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+          stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+        Home
+      </a>
+      <img src="js/app_logo_light.png" class="logo-img-header" alt="Grexa" />
+      <span class="header-sep">/</span>
+      <span class="header-label">Translations</span>
+      <span id="tr-summary" class="tr-summary-chip hidden"></span>
+    </div>
+    <div class="header-right">
+      <button id="tr-langs-btn" class="btn-ghost" disabled>Languages</button>
+      <button id="tr-append-btn" class="btn-ghost" disabled>Append JSON</button>
+      <button id="tr-add-btn" class="btn-ghost" disabled>+ Add new entries</button>
+      <button id="tr-discard-btn" class="btn-ghost muted" disabled>Discard</button>
+      <button id="tr-save-btn" class="tr-save-btn" disabled>Save changes · 0</button>
+    </div>
+  </header>
+
+  <div id="tr-status" class="tr-status">
+    <p id="tr-status-text">Loading translation files…</p>
+    <button id="tr-retry-btn" class="btn-ghost hidden">Retry</button>
+  </div>
+
+  <div id="tr-app" class="tr-layout hidden">
+    <aside class="tr-aside">
+      <div class="tr-aside-group">
+        <div class="tr-eyebrow">Show</div>
+        <div id="tr-filters" class="tr-filters"></div>
+      </div>
+
+      <div class="tr-card">
+        <div class="tr-eyebrow">Completion</div>
+        <div id="tr-completion" class="tr-completion"></div>
+      </div>
+
+      <div class="tr-card">
+        <div class="tr-eyebrow">Translator</div>
+        <p class="tr-muted-text">Helper: <span id="tr-provider"></span>. Auto-filled values are marked
+          <span class="tr-badge st-auto">to review</span> until you accept or edit them.</p>
+        <button id="tr-fill-all-btn" class="tr-btn-auto">Auto-fill all missing</button>
+      </div>
+    </aside>
+
+    <section class="tr-main">
+      <div class="tr-toolbar">
+        <label class="sr-only" for="tr-search">Search keys and text</label>
+        <input id="tr-search" class="tr-search" type="search" placeholder="Search keys or text in any language…"
+          autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="tr-chips-row">
+        <span class="tr-chips-label">Columns</span>
+        <div id="tr-chips" class="tr-chips"></div>
+      </div>
+
+      <div class="tr-table-wrap" id="tr-table-wrap">
+        <table class="tr-table">
+          <thead id="tr-thead"></thead>
+          <tbody id="tr-tbody"></tbody>
+        </table>
+        <div id="tr-empty" class="tr-empty hidden">No keys match this filter.</div>
+        <button id="tr-more-btn" class="tr-more-btn hidden"></button>
+      </div>
+      <div class="tr-tip">Tip: click any row to edit that key in every language side by side →</div>
+    </section>
+
+    <section class="tr-panel" id="tr-panel" aria-label="Edit selected key"></section>
+  </div>
+
+  <!-- Add new entries -->
+  <div id="tr-add-modal" class="modal-overlay hidden">
+    <div class="modal-box tr-modal-wide" role="dialog" aria-modal="true" aria-labelledby="tr-add-title">
+      <div class="modal-header">
+        <span class="modal-title" id="tr-add-title">Add new entries</span>
+        <button class="modal-close" id="tr-add-close" aria-label="Close">&times;</button>
+      </div>
+      <form id="tr-add-form">
+        <div class="modal-body">
+          <p class="modal-warn">Enter the key and its English text. Every other language is prefilled by the
+            translator and marked for review. Nothing is written to the bucket until you press <strong>Save
+              changes</strong>.</p>
+          <div class="tr-add-head">
+            <span>Key</span><span>English</span><span></span>
+          </div>
+          <div id="tr-add-rows" class="tr-add-rows"></div>
+          <div>
+            <button type="button" class="btn-ghost" id="tr-add-row-btn">+ Add another key</button>
+          </div>
+          <label class="tr-check">
+            <input type="checkbox" id="tr-add-translate" checked />
+            <span>Prefill <span id="tr-add-lang-count"></span> other languages with the translator</span>
+          </label>
+          <p id="tr-add-error" class="error-msg tr-left hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-ghost" id="tr-add-cancel">Cancel</button>
+          <button type="submit" class="btn-primary tr-btn-pad" id="tr-add-submit">Add entries</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Append JSON -->
+  <div id="tr-append-modal" class="modal-overlay hidden">
+    <div class="modal-box tr-modal-wide" role="dialog" aria-modal="true" aria-labelledby="tr-append-title">
+      <div class="modal-header">
+        <span class="modal-title" id="tr-append-title">Append JSON</span>
+        <button class="modal-close" id="tr-append-close" aria-label="Close">&times;</button>
+      </div>
+      <form id="tr-append-form">
+        <div class="modal-body">
+          <div class="field-group">
+            <label class="field-label" for="tr-append-lang">Language file</label>
+            <select id="tr-append-lang" class="field-input"></select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="tr-append-json">JSON object (flat or nested)</label>
+            <textarea id="tr-append-json" class="field-input tr-append-textarea" spellcheck="false"
+              placeholder='{&#10;  "home.title": "Welcome",&#10;  "home.subtitle": "Let’s get started"&#10;}'></textarea>
+          </div>
+          <label class="tr-check">
+            <input type="checkbox" id="tr-append-overwrite" />
+            <span>Overwrite values that already exist (otherwise only missing ones are filled)</span>
+          </label>
+          <p id="tr-append-error" class="error-msg tr-left hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-ghost" id="tr-append-cancel">Cancel</button>
+          <button type="submit" class="btn-primary tr-btn-pad">Append</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Languages -->
+  <div id="tr-langs-modal" class="modal-overlay hidden">
+    <div class="modal-box tr-modal-wide" role="dialog" aria-modal="true" aria-labelledby="tr-langs-title">
+      <div class="modal-header">
+        <span class="modal-title" id="tr-langs-title">Languages</span>
+        <button class="modal-close" id="tr-langs-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="tr-lang-add-form" class="tr-lang-add">
+          <div class="field-group tr-lang-add-code">
+            <label class="field-label" for="tr-lang-code">Add a language</label>
+            <input id="tr-lang-code" class="field-input" list="tr-lang-suggestions" placeholder="Code, e.g. fr or pt_BR"
+              autocomplete="off" spellcheck="false" />
+            <datalist id="tr-lang-suggestions"></datalist>
+            <span class="field-hint" id="tr-lang-preview">The file is named &lt;code&gt;.json and created when you save.</span>
+          </div>
+          <button type="submit" class="btn-primary tr-btn-pad">Add language</button>
+          <label class="tr-check tr-lang-add-prefill">
+            <input type="checkbox" id="tr-lang-prefill" checked />
+            <span>Prefill all <span id="tr-lang-key-count"></span> keys with the translator (marked for review)</span>
+          </label>
+        </form>
+        <p id="tr-langs-error" class="error-msg tr-left hidden"></p>
+        <div id="tr-lang-list" class="tr-lang-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" id="tr-langs-done">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete key confirmation -->
+  <div id="tr-delete-modal" class="modal-overlay hidden">
+    <div class="modal-box tr-modal-delete" role="alertdialog" aria-modal="true" aria-labelledby="tr-delete-title"
+      aria-describedby="tr-delete-desc">
+      <div class="modal-header">
+        <span class="modal-title" id="tr-delete-title">Delete key?</span>
+        <button class="modal-close" id="tr-delete-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="tr-delete-key" id="tr-delete-key"></div>
+        <p class="modal-warn" id="tr-delete-desc"></p>
+        <div class="tr-delete-values" id="tr-delete-values"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" id="tr-delete-cancel">Cancel</button>
+        <button type="button" class="btn-danger" id="tr-delete-confirm">Delete key</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tr-toast" class="tr-toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/translations/page.js"></script>
+</body>
+
+</html>
