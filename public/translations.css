@@ -343,7 +343,23 @@
 .tr-add-rows { display: flex; flex-direction: column; gap: 8px; }
 .tr-add-en { font-family: var(--font-ui); resize: vertical; min-height: 38px; }
 .tr-add-row .tr-icon-btn { height: 38px; }
-.tr-append-textarea { min-height: 240px; resize: vertical; }
+.tr-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 26px 16px;
+  border: 1.5px dashed var(--tr-gray-300);
+  border-radius: 10px;
+  background: var(--tr-gray-50);
+  cursor: pointer;
+  text-align: center;
+}
+.tr-drop:hover, .tr-drop.over { border-color: var(--tr-indigo); background: #eef2ff; }
+.tr-drop:focus-within { outline: 2px solid var(--tr-indigo); outline-offset: 2px; }
+.tr-drop-title { font-size: 13.5px; font-weight: 600; color: #111827; }
+.tr-drop-hint { font-size: 12px; color: var(--tr-gray-500); }
+.tr-append-err { flex-basis: 100%; font-size: 12px; color: #b91c1c; }
 .tr-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--tr-gray-700); cursor: pointer; }
 .tr-check input { margin-top: 3px; }
 .tr-btn-pad { padding: 8px 18px; }

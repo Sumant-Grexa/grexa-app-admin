@@ -2,6 +2,9 @@ import { flattenStrings, langName } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const KEY_RE = /^[A-Za-z0-9_.\-]+$/;
+const NEW_LANG_RE = /^[a-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})?$/;
+const escHtml = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function modal(overlayId, closeIds, onOpen) {
   const overlay = $(overlayId);
@@ -124,69 +127,157 @@ export function initAddEntriesModal({ store, openBtn, onAdded }) {
   });
 }
 
-/* ── Append JSON ───────────────────────────────────────────────────────────── */
+/* ── Append JSON files ─────────────────────────────────────────────────────── */
+/**
+ * Takes several <lang>.json files at once. A file for an existing language is
+ * merged into it; a file for an unknown language stages that language first.
+ * onAppended({ results: [{ lang, isNew, applied, skipped, newKeys }], newLangs })
+ */
 export function initAppendJsonModal({ store, openBtn, onAppended }) {
   const errEl = $("tr-append-error");
-  const select = $("tr-append-lang");
+  const listEl = $("tr-append-list");
+  const input = $("tr-append-files");
+  const drop = $("tr-append-drop");
+  const submit = $("tr-append-submit");
+  let picked = []; // { name, lang, entries, error }
+
+  // Match an existing language case-insensitively (EN.json → en).
+  const resolveLang = (code) => store.langs.find((l) => l.toLowerCase() === code.toLowerCase()) || code;
+
+  async function readFile(file) {
+    const name = file.name;
+    const code = name.replace(/\.json$/i, "").trim();
+    const item = { name, lang: resolveLang(code), entries: [], error: "" };
+    if (!/\.json$/i.test(name)) return { ...item, error: "Not a .json file." };
+    if (!store.langs.includes(item.lang) && !NEW_LANG_RE.test(code)) {
+      return { ...item, error: "File name must be a language code, e.g. en.json or pt_BR.json." };
+    }
+    let obj;
+    try {
+      obj = JSON.parse(await file.text());
+    } catch (err) {
+      return { ...item, error: `Invalid JSON: ${err.message}` };
+    }
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { ...item, error: "The JSON must be an object." };
+    item.entries = Object.entries(flattenStrings(obj)).filter(([k]) => k.trim());
+    if (!item.entries.length) item.error = "No string values found.";
+    return item;
+  }
+
+  function render() {
+    listEl.classList.toggle("hidden", !picked.length);
+    listEl.innerHTML = picked
+      .map((p, i) => {
+        const isNew = !store.langs.includes(p.lang);
+        const tag = p.error
+          ? ""
+          : isNew
+            ? `<span class="tr-badge st-new">new language</span>`
+            : `<span class="tr-badge st-edited">append</span>`;
+        return `
+          <div class="tr-lang-row">
+            <span class="tr-lang-name">${p.error ? escHtml(p.name) : escHtml(langName(p.lang))}</span>
+            ${p.error ? "" : `<span class="tr-code">${escHtml(p.lang)}.json</span>`}
+            ${tag}
+            <span class="tr-spacer"></span>
+            ${p.error ? "" : `<span class="tr-lang-stat">${p.entries.length} key${p.entries.length === 1 ? "" : "s"}</span>`}
+            <button type="button" class="tr-icon-btn" data-i="${i}" aria-label="Remove ${escHtml(p.name)}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+            ${p.error ? `<span class="tr-append-err">${escHtml(p.error)}</span>` : ""}
+          </div>`;
+      })
+      .join("");
+    const valid = picked.filter((p) => !p.error).length;
+    submit.disabled = !valid;
+    submit.textContent = valid > 1 ? `Append ${valid} files` : "Append";
+  }
+
+  async function addFiles(files) {
+    showError(errEl, "");
+    const items = await Promise.all([...files].map(readFile));
+    for (const item of items) {
+      // A later file for the same language replaces the earlier one.
+      const at = picked.findIndex((p) => !item.error && !p.error && p.lang === item.lang);
+      if (at >= 0) picked[at] = item;
+      else picked.push(item);
+    }
+    render();
+  }
 
   const m = modal("tr-append-modal", ["tr-append-close", "tr-append-cancel"], () => {
     showError(errEl, "");
-    const current = select.value;
-    select.innerHTML = store.langs
-      .map((l) => `<option value="${l}">${langName(l)} — ${l}.json</option>`)
-      .join("");
-    select.value = store.langs.includes(current) ? current : store.sourceLang;
-    setTimeout(() => $("tr-append-json").focus(), 0);
+    picked = [];
+    input.value = "";
+    render();
+    setTimeout(() => input.focus(), 0);
   });
 
   openBtn.addEventListener("click", m.open);
 
+  input.addEventListener("change", () => {
+    if (input.files.length) addFiles(input.files);
+    input.value = "";
+  });
+  drop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    drop.classList.add("over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-i]");
+    if (!b) return;
+    picked.splice(Number(b.dataset.i), 1);
+    render();
+  });
+
   $("tr-append-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const lang = select.value;
-    const raw = $("tr-append-json").value.trim();
-    if (!raw) return showError(errEl, "Paste a JSON object.");
-    let obj;
-    try {
-      obj = JSON.parse(raw);
-    } catch (err) {
-      return showError(errEl, `Invalid JSON: ${err.message}`);
-    }
-    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return showError(errEl, "The JSON must be an object.");
-
-    const flat = flattenStrings(obj);
-    const entries = Object.entries(flat).filter(([k]) => k.trim());
-    if (!entries.length) return showError(errEl, "No string values found in that JSON.");
+    const files = picked.filter((p) => !p.error);
+    if (!files.length) return showError(errEl, "Pick at least one valid <lang>.json file.");
 
     const overwrite = $("tr-append-overwrite").checked;
-    let applied = 0;
-    let skipped = 0;
-    let newKeys = 0;
-    for (const [key, value] of entries) {
-      const exists = store.hasKey(key);
-      if (!overwrite && store.val(lang, key).trim()) {
-        skipped++;
-        continue;
+    const newLangs = [];
+    const results = [];
+    for (const { lang, entries } of files) {
+      const isNew = !store.langs.includes(lang);
+      if (isNew) {
+        store.addLang(lang);
+        newLangs.push(lang);
       }
-      if (store.val(lang, key) === value) continue;
-      store.set(lang, key, value);
-      applied++;
-      if (!exists) newKeys++;
+      let applied = 0;
+      let skipped = 0;
+      let newKeys = 0;
+      for (const [key, value] of entries) {
+        const exists = store.hasKey(key);
+        if (!overwrite && store.val(lang, key).trim()) {
+          skipped++;
+          continue;
+        }
+        if (store.val(lang, key) === value) continue;
+        store.set(lang, key, value);
+        applied++;
+        if (!exists) newKeys++;
+      }
+      results.push({ lang, isNew, applied, skipped, newKeys });
     }
     m.close();
-    $("tr-append-json").value = "";
-    onAppended({ lang, applied, skipped, newKeys });
+    picked = [];
+    onAppended({ results, newLangs });
   });
 }
 
 /* ── Languages (add / remove) ──────────────────────────────────────────────── */
-const NEW_LANG_RE = /^[a-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})?$/;
 const SUGGESTED = [
   "hi", "bn", "mr", "ta", "te", "kn", "ml", "gu", "pa", "or", "ur", "as", "ne", "si",
   "ar", "fr", "es", "de", "pt", "pt_BR", "it", "ru", "tr", "id", "th", "vi", "ja", "ko", "zh_CN", "zh_TW",
 ];
-const escHtml = (s) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /**
  * onAdd(lang, { prefill }) — stage a new language.

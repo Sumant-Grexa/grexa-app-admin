@@ -729,15 +729,17 @@ initAddEntriesModal({
 initAppendJsonModal({
   store,
   openBtn: $("tr-append-btn"),
-  onAppended: ({ lang, applied, skipped, newKeys }) => {
+  onAppended: ({ results, newLangs }) => {
+    // Show the columns of languages that were just added.
+    if (newLangs.length) ui.cols = store.langs.filter((l) => ui.cols.includes(l) || newLangs.includes(l));
     renderAll();
-    toast(
-      `${lang}.json: ${applied} value${applied === 1 ? "" : "s"} staged` +
+    const parts = results.map(
+      ({ lang, isNew, applied, skipped, newKeys }) =>
+        `${lang}.json${isNew ? " (new)" : ""}: ${applied} staged` +
         (newKeys ? `, ${newKeys} new key${newKeys === 1 ? "" : "s"}` : "") +
-        (skipped ? `, ${skipped} skipped (already set)` : "") +
-        ". Save to write.",
-      "success"
+        (skipped ? `, ${skipped} skipped` : "")
     );
+    toast(`${parts.join(" · ")}. Save to write.`, "success");
   },
 });
 

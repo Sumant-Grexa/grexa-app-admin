@@ -130,15 +130,15 @@
       </div>
       <form id="tr-append-form">
         <div class="modal-body">
-          <div class="field-group">
-            <label class="field-label" for="tr-append-lang">Language file</label>
-            <select id="tr-append-lang" class="field-input"></select>
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="tr-append-json">JSON object (flat or nested)</label>
-            <textarea id="tr-append-json" class="field-input tr-append-textarea" spellcheck="false"
-              placeholder='{&#10;  "home.title": "Welcome",&#10;  "home.subtitle": "Let’s get started"&#10;}'></textarea>
-          </div>
+          <p class="modal-warn">Pick one or more files named by language code, e.g. <code>en.json</code>,
+            <code>hi.json</code>. A file for an existing language is merged into it; a file for a new language
+            adds that language. Nothing is written to the bucket until you press <strong>Save changes</strong>.</p>
+          <label class="tr-drop" id="tr-append-drop" for="tr-append-files">
+            <input type="file" id="tr-append-files" accept=".json,application/json" multiple class="sr-only" />
+            <span class="tr-drop-title">Drop JSON files here or <u>browse</u></span>
+            <span class="tr-drop-hint">Flat or nested objects · one file per language</span>
+          </label>
+          <div id="tr-append-list" class="tr-lang-list hidden"></div>
           <label class="tr-check">
             <input type="checkbox" id="tr-append-overwrite" />
             <span>Overwrite values that already exist (otherwise only missing ones are filled)</span>
@@ -147,7 +147,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn-ghost" id="tr-append-cancel">Cancel</button>
-          <button type="submit" class="btn-primary tr-btn-pad">Append</button>
+          <button type="submit" class="btn-primary tr-btn-pad" id="tr-append-submit" disabled>Append</button>
         </div>
       </form>
     </div>
